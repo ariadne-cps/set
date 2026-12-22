@@ -470,6 +470,64 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         return certified_rational_support_polygon_2d(bounds, cuts);
     }
 
+    /** @brief Materialize a finite outer polytope in the full ambient space.
+     *
+     *  Use native coordinate certificates and finite support cuts. The
+     *  intersection is computed exactly by bounded active-basis enumeration.
+     *  The supplied budget is a hard limit on candidate bases; exhaustion
+     *  throws rather than returning an under-approximating partial hull.
+     *  Overflowing support queries are omitted, as in outer_project2d.
+     */
+    Polytope outer_polytope(const std::vector<Vector<Raw>>& directions,
+                            SizeType max_bases) const {
+        ARIADNE_PRECONDITION(max_bases != 0u);
+        for (const auto& d: directions) {
+            check_direction(d);
+        }
+        if (empty()) {
+            return Polytope(dimension());
+        }
+        RationalBox bounds(dimension(), RationalInterval(Rational(0), Rational(0)));
+        for (SizeType i = 0u; i != dimension(); ++i) {
+            bounds[i] = RationalInterval(Rational(Arithmetic::lower(_box[i])),
+                                         Rational(Arithmetic::upper(_box[i])));
+        }
+        std::vector<RationalSupportHalfspace> cuts;
+        cuts.reserve(directions.size());
+        for (const auto& direction: directions) {
+            bool zero = true;
+            for (SizeType i = 0u; i != dimension(); ++i) {
+                if (direction[i] != _zero) {
+                    zero = false;
+                    break;
+                }
+            }
+            if (zero) {
+                continue;
+            }
+            try {
+                cuts.push_back({Vector<Rational>(direction), Rational(evaluate(direction))});
+            } catch (const std::overflow_error&) {
+                // A failed cut does not invalidate the coordinate enclosure.
+            }
+        }
+        return certified_rational_support_polytope(bounds, cuts, max_bases);
+    }
+
+    /** @brief Detach the full-dimensional lazy history into a new outer polytope.
+     *  The result evaluates the materialized set itself, in arbitrary
+     *  directions. No original evaluator is retained. The geometry may
+     *  enlarge even under Rational arithmetic; see outer_polytope for budget.
+     */
+    SupportFunctionSet outer_approximation(
+        const std::vector<Vector<Raw>>& directions, SizeType max_bases) const {
+        const auto polygon = outer_polytope(directions, max_bases);
+        if (polygon.empty()) {
+            return SupportFunctionSet(dimension(), _zero, Evaluator{});
+        }
+        return from_rational_enclosure(SupportFunctionSet<Rational>(polygon));
+    }
+
     /** @brief Replace the lazy history by its native coordinate enclosure.
      *  This is an explicit outer approximation, not an exact set identity.
      *  A nonempty enclosure may replace a source with unknown emptiness.

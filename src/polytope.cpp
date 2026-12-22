@@ -31,10 +31,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "algebra/matrix.hpp"
 #include "algebra/vector.hpp"
 #include "numeric/builtin.hpp"
 
@@ -275,6 +277,141 @@ Polytope certified_rational_support_polygon_2d(
         result.new_vertex(RationalPoint(coordinates));
     }
     result.reduce2d();
+    return result;
+}
+
+Polytope certified_rational_support_polytope(
+    const RationalBox& bounds,
+    const std::vector<RationalSupportHalfspace>& halfspaces,
+    SizeType max_bases) {
+    using Q = Rational;
+    const Q zero(0), one(1);
+    const SizeType n = bounds.dimension();
+    if (n == 0u || max_bases == 0u) {
+        throw std::invalid_argument("Support polytope requires positive dimension and basis budget");
+    }
+    bool empty = false;
+    for (SizeType i = 0u; i != n; ++i) {
+        if (!is_finite(bounds[i].lower_bound()) || !is_finite(bounds[i].upper_bound())) {
+            throw std::invalid_argument("Support polytope requires finite bounds");
+        }
+        if (bounds[i].lower_bound() > bounds[i].upper_bound()) {
+            empty = true;
+        }
+    }
+    for (const auto& cut: halfspaces) {
+        if (cut.normal.size() != n || !is_finite(cut.upper)) {
+            throw std::invalid_argument("Invalid support halfspace dimension or bound");
+        }
+        for (SizeType i = 0u; i != n; ++i) {
+            if (!is_finite(cut.normal[i])) {
+                throw std::invalid_argument("Nonfinite support halfspace normal");
+            }
+        }
+    }
+    Polytope result(n);
+    if (empty) {
+        return result;
+    }
+
+    // Count active bases exactly, without integer overflow. This also
+    // bounds the work for degenerate and contradictory intersections.
+    const SizeType limit = std::numeric_limits<SizeType>::max();
+    if (n > (limit - halfspaces.size()) / 2u) {
+        throw std::length_error("Too many support halfspaces");
+    }
+    const SizeType m = 2u * n + halfspaces.size();
+    Q combinations(1);
+    for (SizeType k = 1u; k <= n; ++k) {
+        combinations *= Q(m - k + 1u);
+        combinations /= Q(k);
+        if (combinations > Q(max_bases)) {
+            throw std::length_error("Support polytope active-basis budget exceeded");
+        }
+    }
+
+    std::vector<RationalSupportHalfspace> cuts;
+    cuts.reserve(m);
+    for (SizeType i = 0u; i != n; ++i) {
+        Vector<Q> direction(n, zero);
+        direction[i] = one;
+        cuts.push_back({direction, bounds[i].upper_bound()});
+        direction[i] = -one;
+        cuts.push_back({direction, -bounds[i].lower_bound()});
+    }
+    cuts.insert(cuts.end(), halfspaces.begin(), halfspaces.end());
+
+    if (n > limit / n) {
+        throw std::length_error("Support polytope basis matrix too large");
+    }
+    Matrix<Q> basis(n, n, zero);
+    Vector<Q> rhs(n, zero);
+    std::vector<SizeType> active(n);
+    for (SizeType i = 0u; i != n; ++i) {
+        active[i] = i;
+    }
+    while (true) {
+        for (SizeType i = 0u; i != n; ++i) {
+            const auto& cut = cuts[active[i]];
+            rhs[i] = cut.upper;
+            for (SizeType j = 0u; j != n; ++j) {
+                basis[i][j] = cut.normal[j];
+            }
+        }
+        try {
+            const Vector<Q> vertex = solve(basis, rhs);
+            // Do not accept a point unless the active equations and every
+            // original inequality hold exactly.
+            const Vector<Q> image(basis * vertex);
+            for (SizeType i = 0u; i != n; ++i) {
+                if (!is_finite(vertex[i]) || image[i] != rhs[i]) {
+                    throw std::runtime_error("Exact support polytope basis solve failed");
+                }
+            }
+            bool feasible = true;
+            for (const auto& cut: cuts) {
+                if (dot(cut.normal, vertex) > cut.upper) {
+                    feasible = false;
+                    break;
+                }
+            }
+            if (feasible) {
+                bool duplicate = false;
+                for (const auto& existing: result.vertices()) {
+                    bool equal = true;
+                    for (SizeType i = 0u; i != n; ++i) {
+                        if (existing[i] != vertex[i]) {
+                            equal = false;
+                            break;
+                        }
+                    }
+                    if (equal) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (!duplicate) {
+                    result.new_vertex(RationalPoint(vertex));
+                }
+            }
+        } catch (const SingularMatrixException&) {
+            // A dependent active basis cannot identify a unique vertex.
+        }
+        SizeType k = n;
+        while (k != 0u && active[k - 1u] == m - n + k - 1u) {
+            --k;
+        }
+        if (k == 0u) {
+            break;
+        }
+        ++active[k - 1u];
+        for (SizeType i = k; i != n; ++i) {
+            active[i] = active[i - 1u] + 1u;
+        }
+    }
+    if (n == 2u) {
+        result.reduce2d();
+    }
     return result;
 }
 

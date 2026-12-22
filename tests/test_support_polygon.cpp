@@ -166,6 +166,40 @@ class TestSupportPolygon : public Ariadne::Testing::ContextFixture {
             {-one, one, -one, one}, {{Rational::inf(), zero, one}}));
     }
 
+    /** @brief Exact three-dimensional halfspace conversion, including degeneracy. */
+    Void test_full_dimensional_halfspaces() {
+        const Rational zero(0), one(1), third = one / Rational(3);
+        const RationalBox bounds(3u, RationalInterval(zero, one));
+        const Vector<Rational> normal(3u, one);
+        const auto simplex = certified_rational_support_polytope(bounds, {{normal, third}}, 35u);
+        ARIADNE_TESTING_EXPECT_EQUAL(simplex.number_of_vertices(), 4u);
+        bool has_nonzero = false;
+        for (const auto& point: simplex.vertices()) {
+            const Rational total = point[0u] + point[1u] + point[2u];
+            ARIADNE_TESTING_PROVE(total <= third);
+            ARIADNE_TESTING_PROVE(total == zero || total == third);
+            if (total == third) {
+                has_nonzero = true;
+            }
+        }
+        ARIADNE_TESTING_PROVE(has_nonzero);
+        const std::vector<RationalSupportHalfspace> equality{{normal, third},
+                                                           {Vector<Rational>(-normal), -third}};
+        const auto plane = certified_rational_support_polytope(bounds, equality, 56u);
+        ARIADNE_TESTING_EXPECT_EQUAL(plane.number_of_vertices(), 3u);
+        for (const auto& point: plane.vertices()) {
+            ARIADNE_TESTING_PROVE(point[0u] + point[1u] + point[2u] == third);
+        }
+        const auto impossible = certified_rational_support_polytope(bounds, {{normal, -one}}, 35u);
+        ARIADNE_TESTING_PROVE(impossible.empty());
+        ARIADNE_TESTING_EXPECT_EQUAL(impossible.dimension(), 3u);
+        ARIADNE_TESTING_EXPECT_EXCEPTION(certified_rational_support_polytope(bounds, equality, 55u));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(certified_rational_support_polytope(
+            bounds, {{Vector<Rational>(2u, one), third}}, 56u));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(certified_rational_support_polytope(
+            bounds, {{normal, Rational::inf()}}, 56u));
+    }
+
     Void test_invalid_inputs_and_zero_cuts() {
         const std::vector<CertifiedSupportHalfplane2d> none;
         const auto box = certified_support_polygon_2d({-2.0, 2.0, -3.0, 3.0}, none);
@@ -187,5 +221,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_degenerate_intersections);
     ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_invalid_inputs_and_zero_cuts);
     ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_rational_coefficients);
+    ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_full_dimensional_halfspaces);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }

@@ -602,6 +602,68 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_EQUAL(saturated.node_visits, limit);
     }
 
+    /** @brief Full-dimensional materialization retains correlations beyond 2D. */
+    template<class S>
+    Void check_full_materialization(const S& line, const typename S::Raw& zero,
+                                    const typename S::Raw& one) {
+        using F = typename S::Raw;
+        const Vector<F> direction(3u, one);
+        Vector<F> first(3u, zero), second(3u, zero);
+        first[0u] = one;
+        first[1u] = -one;
+        second[0u] = one;
+        second[2u] = -one;
+        const std::vector<Vector<F>> cuts{first, Vector<F>(-first), second, Vector<F>(-second)};
+        const auto support = [](const S& s, const Vector<F>& v) -> Rational {
+            if constexpr (std::is_same_v<typename S::Bounds, Rational>) {
+                return s.support(v);
+            } else {
+                return Rational(s.support_upper_bound(v).raw());
+            }
+        };
+        // Six coordinate cuts plus four supplied cuts: C(10,3)=120 bases.
+        const auto polygon = line.outer_polytope(cuts, 120u);
+        ARIADNE_TESTING_EXPECT_EQUAL(polygon.dimension(), 3u);
+        ARIADNE_TESTING_EXPECT_EQUAL(polygon.number_of_vertices(), 2u);
+        for (const auto& point: polygon.vertices()) {
+            ARIADNE_TESTING_PROVE(point[0u] == point[1u]);
+            ARIADNE_TESTING_PROVE(point[0u] == point[2u]);
+            ARIADNE_TESTING_PROVE(abs(point[0u]) == Rational(1));
+        }
+        ARIADNE_TESTING_EXPECT_EXCEPTION(line.outer_polytope(cuts, 119u));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(line.outer_polytope(cuts, 0u));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(line.outer_polytope({Vector<F>(2u, one)}, 120u));
+        ARIADNE_TESTING_EXPECT_EQUAL(line.outer_polytope({}, 20u).number_of_vertices(), 8u);
+        const auto sum = minkowski_sum(line, line);
+        const auto reduced = sum.outer_approximation(cuts, 120u);
+        ARIADNE_TESTING_PROVE(reduced.evaluation_complexity().node_visits <= 2u);
+        ARIADNE_TESTING_PROVE(support(reduced, direction) == Rational(6));
+        ARIADNE_TESTING_PROVE(support(reduced, first) == Rational(0));
+        ARIADNE_TESTING_PROVE(support(reduced, second) == Rational(0));
+        ARIADNE_TESTING_PROVE(support(sum.outer_box_approximation(), first) == Rational(4));
+    }
+
+    /** @brief Exact H-to-V reference materialization at each supported arithmetic. */
+    Void test_full_materialization() {
+        const RationalZonotope qline(Vector<Rational>(3u, Rational(0)),
+                                    Matrix<Rational>(3u, 1u, Rational(1)));
+        check_full_materialization(RationalSupportFunctionSet(qline), Rational(0), Rational(1));
+        const FloatDP dz(0u, dp), du(1u, dp);
+        const FloatDPValidatedZonotope dline(Vector<FloatDP>(3u, dz), Matrix<FloatDP>(3u, 1u, du));
+        check_full_materialization(DPSet(dline), dz, du);
+        const MultiplePrecision precision(80u);
+        const FloatMP mz(0u, precision), mu(1u, precision);
+        const FloatMPValidatedZonotope mline(Vector<FloatMP>(3u, mz), Matrix<FloatMP>(3u, 1u, mu));
+        using M = FloatMPValidatedSupportFunctionSet;
+        check_full_materialization(M(mline), mz, mu);
+
+        const auto empty = M::empty_set(3u, precision);
+        ARIADNE_TESTING_PROVE(empty.outer_polytope({}, 1u).empty());
+        ARIADNE_TESTING_EXPECT_EQUAL(empty.outer_polytope({}, 1u).dimension(), 3u);
+        ARIADNE_TESTING_PROVE(empty.outer_approximation({}, 1u).empty());
+        ARIADNE_TESTING_EXPECT_EXCEPTION(empty.outer_polytope({Vector<FloatMP>(2u, mu)}, 1u));
+    }
+
     /** @brief Run the same certified arithmetic contract at both precisions. */
     Void test_validated_precisions() {
         check_validated_against_exact(dp);
@@ -624,5 +686,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_affine_adapter);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_materialization);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_complexity_budget);
+    ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_full_materialization);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }

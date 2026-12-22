@@ -33,6 +33,7 @@
 #include <array>
 #include <vector>
 
+#include "geometry/box.hpp"
 #include "geometry/point.hpp"
 #include "numeric/rational.hpp"
 #include "utility/typedefs.hpp"
@@ -125,6 +126,28 @@ struct RationalSupportHalfplane2d {
 Polytope certified_rational_support_polygon_2d(
     const std::array<Rational, 4>& bounds,
     const std::vector<RationalSupportHalfplane2d>& halfplanes);
+
+/** @brief Exact rational halfspace normal*x<=upper in arbitrary dimension. */
+struct RationalSupportHalfspace {
+    Vector<Rational> normal;
+    Rational upper;
+};
+
+/** @brief Enumerate the vertices of a finite rational box intersected with halfspaces.
+ *
+ *  The caller must certify containment by the box and each cut. The result
+ *  is the exact intersection, including empty and lower-dimensional cases.
+ *  Enumerate all ambient-dimensional active bases, solving their equalities
+ *  using Algebra. max_bases bounds the number of candidate bases, not the
+ *  arithmetic cost per basis. If the combinatorial count exceeds the budget,
+ *  throw std::length_error before enumeration; never return a partial hull.
+ *  Intended for small dimensions and modest cut counts. Use the dedicated
+ *  exact clipping routine for large two-dimensional cut lists.
+ */
+Polytope certified_rational_support_polytope(
+    const RationalBox& bounds,
+    const std::vector<RationalSupportHalfspace>& halfspaces,
+    SizeType max_bases);
 
 /** @brief Convex hull of two vertex-represented polytopes of the same ambient dimension. */
 Polytope convex_hull(const Polytope& p1, const Polytope& p2);
