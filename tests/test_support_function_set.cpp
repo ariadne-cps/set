@@ -28,6 +28,7 @@
 
 #include <memory>
 
+#include "geometry/set_wrapper.hpp"
 #include "logging/test_runner.hpp"
 #include "numeric/rational.hpp"
 #include "set/support_function_set.hpp"
@@ -61,6 +62,26 @@ ExactBoxType box(int lx, int ux, int ly, int uy) {
 class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
   public:
     using ContextFixture::ContextFixture;
+
+    /** @brief Exercise polymorphic cloning and the existing compact-set handle. */
+    template<class S>
+    Void check_clone_and_handle(const S& set, const Vector<typename S::Raw>& d) {
+        const SetInterfaceBase<RealVector>& base = set;
+        const std::unique_ptr<SetInterfaceBase<RealVector>> owned(base.clone());
+        const auto* copy = dynamic_cast<const S*>(owned.get());
+        ARIADNE_TESTING_PROVE(copy != nullptr);
+        if (copy != nullptr) {
+            ARIADNE_TESTING_EXPECT_EQUAL(copy->dimension(), set.dimension());
+            if constexpr (std::is_same_v<typename S::Bounds, Rational>) {
+                ARIADNE_TESTING_PROVE(copy->support(d) == set.support(d));
+            } else {
+                ARIADNE_TESTING_PROVE(copy->support_upper_bound(d).raw() ==
+                                      set.support_upper_bound(d).raw());
+            }
+        }
+        const ValidatedEuclideanCompactSet wrapped(set);
+        ARIADNE_TESTING_EXPECT_EQUAL(wrapped.dimension(), set.dimension());
+    }
 
     /** @brief Negative support and correlation must survive the native adapter. */
     Void test_native_leaf() {
@@ -164,6 +185,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         const Vector<Q> negative(2u, Q(-1));
         const Q expected = Q(2) + third;
         ARIADNE_TESTING_PROVE(set.support(diagonal) == expected);
+        check_clone_and_handle(set, diagonal);
         ARIADNE_TESTING_PROVE(set.support(negative) == -expected);
         ARIADNE_TESTING_PROVE(set.support(Vector<Q>(2u, Q(0))) == Q(0));
         ARIADNE_TESTING_PROVE(set.native_bounding_box()[0u].lower_bound() == third);
@@ -200,6 +222,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         const S validated(exact, precision);
         const Vector<F> direction(2u, F(1u, precision));
         const Vector<Rational> rational_direction(2u, Rational(1));
+        check_clone_and_handle(validated, direction);
         const auto exact_image = linear_image(Matrix<Rational>(2u, 2u, Rational(2)), exact);
         const auto image = linear_image(Matrix<F>(2u, 2u, F(2u, precision)), validated);
         const auto sum = minkowski_sum(image, validated);

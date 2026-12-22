@@ -252,7 +252,11 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         return widen(bounding_box()).separated(box);
     }
 
-    /** @brief Return an independently owned handle with the same set semantics. */
+    /** @brief Return an independently owned handle with the same set semantics.
+     *  Keep the covariant return for the existing Geometry set wrappers.
+     *  This header-only template is instantiated by its consumers; explicit
+     *  class instantiation triggers MSVC C2908 for the covariant clone thunk.
+     */
     SupportFunctionSet* clone() const override { return new SupportFunctionSet(*this); }
 
     /** @brief Write the native coordinate enclosure. */
