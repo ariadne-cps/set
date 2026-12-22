@@ -204,6 +204,10 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(hull.support(negative) == Q(-2));
         ARIADNE_TESTING_EXPECT_EXCEPTION(RationalSupportFunctionSet(Polytope(2u)));
 
+        const FloatDPValidatedSupportFunctionSet adapted(
+            Polytope(2u, {RationalPoint(p), RationalPoint(q)}), dp);
+        ARIADNE_TESTING_PROVE(Rational(adapted.support_upper_bound(direction(1, 1)).raw()) >= expected);
+
         const auto dp_box = set.bounding_box();
         ARIADNE_TESTING_PROVE(Q(dp_box[0u].lower_bound().raw()) <= third);
         ARIADNE_TESTING_PROVE(Q(dp_box[0u].upper_bound().raw()) >= Q(2));

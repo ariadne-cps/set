@@ -364,6 +364,49 @@ class TestAffineSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(std::abs(max_y - 1.0) < 1e-6);
     }
 
+    /** @brief Check arbitrary output dimensions, correlation and zero-dual fallback. */
+    Void test_affine_directional_support() {
+        D = ExactBoxType::unit_box(2);
+        x = Affine<FloatDPBounds>::variables(2, dp);
+        set = ValidatedAffineConstrainedImageSet(
+            D, {x[0] + x[1], x[0] - x[1], x[0] + 2 * x[1]});
+        Vector<FloatDP> direction(3u, FloatDP(1u, dp));
+        direction[2u] = FloatDP(-1, dp);
+        // d^T f = x0 - 2*x1; box support in parameter space is 3.
+        const auto plain = affine_support_upper_bound(set, direction, false);
+        ARIADNE_TESTING_PROVE(plain.has_value());
+        if (plain) {
+            ARIADNE_TESTING_PROVE(plain->raw() == FloatDP(3u, dp));
+        }
+        set.new_parameter_constraint(x[0] <= 0.0_x);
+        // The constrained exact support is 2. The zero-dual bound is 3.
+        const auto relaxed = affine_support_upper_bound(set, direction, false);
+        const auto refined = affine_support_upper_bound(set, direction);
+        ARIADNE_TESTING_PROVE(relaxed.has_value());
+        ARIADNE_TESTING_PROVE(refined.has_value());
+        if (relaxed && refined) {
+            ARIADNE_TESTING_PROVE(relaxed->raw() == FloatDP(3u, dp));
+            ARIADNE_TESTING_PROVE(refined->raw() >= FloatDP(2u, dp));
+        }
+
+        // A sparse direction, and a zero direction, in the same ambient space.
+        const Vector<FloatDP> zero(3u, FloatDP(0u, dp));
+        const auto origin = affine_support_upper_bound(set, zero);
+        ARIADNE_TESTING_PROVE(origin.has_value());
+        if (origin) {
+            ARIADNE_TESTING_PROVE(origin->raw() == FloatDP(0u, dp));
+        }
+        Vector<FloatDP> axis(zero);
+        axis[2u] = FloatDP(-1, dp);
+        const auto negative = affine_support_upper_bound(set, axis, false);
+        ARIADNE_TESTING_PROVE(negative.has_value());
+        if (negative) {
+            ARIADNE_TESTING_PROVE(negative->raw() == FloatDP(3u, dp));
+        }
+        ARIADNE_TESTING_EXPECT_EXCEPTION(
+            affine_support_upper_bound(set, Vector<FloatDP>(2u, FloatDP(1u, dp))));
+    }
+
     Void test_outer_projection_enclosure() {
         // Certified outer projection is independent of the potentially
         // cycling exact-boundary simplex walk.
@@ -765,6 +808,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestAffineSet, test_nonunit_domain);
     ARIADNE_TESTING_ADD_TEST(TestAffineSet, test_separated);
     ARIADNE_TESTING_ADD_TEST(TestAffineSet, test_constrained_boundary);
+    ARIADNE_TESTING_ADD_TEST(TestAffineSet, test_affine_directional_support);
     ARIADNE_TESTING_ADD_TEST(TestAffineSet, test_outer_projection_enclosure);
     ARIADNE_TESTING_ADD_TEST(TestAffineSet, test_outer_projection_multiple_constraints);
     ARIADNE_TESTING_ADD_TEST(TestAffineSet, test_outer_projection_fallback_report);

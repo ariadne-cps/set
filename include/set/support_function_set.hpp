@@ -205,6 +205,12 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     SupportFunctionSet(const SupportFunctionSet<Rational>& source, PR precision)
         requires (std::is_same_v<X, FloatBounds<PR>>);
 
+    /** @brief Adapt a rational polytope directly, retaining exact directional evaluation. */
+    template<class PR>
+    SupportFunctionSet(const Polytope& polytope, PR precision)
+        requires (std::is_same_v<X, FloatBounds<PR>>)
+        : SupportFunctionSet(SupportFunctionSet<Rational>(polytope), precision) {}
+
     /** @brief Return the ambient dimension. */
     DimensionType dimension() const override { return _box.dimension(); }
 

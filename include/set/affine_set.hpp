@@ -31,6 +31,7 @@
 
 #include <iostream>
 #include <list>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -163,6 +164,18 @@ class ValidatedAffineConstrainedImageSet
   private:
     Void construct(const ExactBoxType& D, const Matrix<FloatDP>& G, const Vector<FloatDP>& c);
 };
+
+/** @brief Certified directional upper bound for a constrained affine image.
+ *
+ *  The direction has the full output dimension and finite point coefficients.
+ *  Candidate simplex multipliers are not trusted; their support certificate
+ *  is recomputed outward. Disabling simplex uses zero dual multipliers.
+ *  A missing result means no finite certificate was obtained. An upper
+ *  bound does not establish feasibility, nonemptiness, or exact support.
+ */
+std::optional<FloatDPUpperBound> affine_support_upper_bound(
+    const ValidatedAffineConstrainedImageSet& set,
+    const Vector<FloatDP>& direction, bool attempt_simplex = true);
 
 /** @brief Validated two-coordinate outer projection, independent of boundary traversal.
  *

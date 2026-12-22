@@ -23,12 +23,14 @@
  */
 
 /** @file src/affine_outer_projection.cpp
- *  @brief Direct validated outer projection of constrained affine images.
+ *  @brief Certified directional support and outer projection of constrained affine images.
  */
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
+#include <utility>
 #include <stdexcept>
 #include <vector>
 
@@ -40,33 +42,33 @@
 
 namespace Ariadne {
 
-OuterProjection2dResult outer_project2d_with_report(
-    const ValidatedAffineConstrainedImageSet& set,
-    SizeType xind, SizeType yind, SizeType directions, bool attempt_simplex) {
-    if (xind >= set.dimension() || yind >= set.dimension() || xind == yind) {
-        throw std::invalid_argument("Invalid or repeated affine projection coordinates");
-    }
-    if (directions == 0u) {
-        throw std::invalid_argument("Outer projection requires at least one support direction");
-    }
+namespace {
 
+/** @brief A finite directional certificate when available, with solver provenance. */
+struct DirectionalSupport {
+    std::optional<FloatDPUpperBound> upper;
+    bool used_simplex;
+};
+
+/** @brief Directional certificates from one reusable relaxation and simplex state. */
+struct SupportBatch {
+    std::vector<DirectionalSupport> supports;
+    SizeType simplex_failures;
+};
+
+/** @brief Evaluate arbitrary directions on the selected output coordinates.
+ *  The relaxation, candidate multiplier generation and outward certificate
+ *  are shared by the public full-dimensional query and 2D outer projection.
+ */
+SupportBatch evaluate_affine_supports(
+    const ValidatedAffineConstrainedImageSet& set,
+    const std::vector<SizeType>& axes,
+    const std::vector<Vector<FloatDP>>& directions,
+    bool attempt_simplex) {
     const SizeType nx = set.number_of_parameters();
     const SizeType nc = set.number_of_constraints();
-    const SizeType np = nx + nc + 2u;
-    const auto& xa = set.space_models()[xind];
-    const auto& ya = set.space_models()[yind];
+    const SizeType np = nx + nc + axes.size();
     const auto& constraints = set.constraint_models();
-    const auto box = set.bounding_box();
-    const double xl = box[xind].lower_bound().raw().get_d();
-    const double xu = box[xind].upper_bound().raw().get_d();
-    const double yl = box[yind].lower_bound().raw().get_d();
-    const double yu = box[yind].upper_bound().raw().get_d();
-    if (!std::isfinite(xl) || !std::isfinite(xu) ||
-        !std::isfinite(yl) || !std::isfinite(yu) ||
-        xl > xu || yl > yu) {
-        throw std::invalid_argument("Outer projection requires a finite validated bounding box");
-    }
-
     const auto bd = [](double v) { return FloatDPBounds(ExactDouble(v), dp); };
     const auto from_float = [&](const FloatDP& v) { return bd(v.get_d()); };
     const FloatDPBounds zero = bd(0.0);
@@ -104,12 +106,11 @@ OuterProjection2dResult outer_project2d_with_report(
         if (std::isfinite(cu))
             upper[nx + i] = min(upper[nx + i], bd(cu) + error);
     }
-    const FloatDPBounds err_x = bd(xa.error().raw().get_d());
-    const FloatDPBounds err_y = bd(ya.error().raw().get_d());
-    lower[nx + nc] = -err_x;
-    upper[nx + nc] = err_x;
-    lower[nx + nc + 1u] = -err_y;
-    upper[nx + nc + 1u] = err_y;
+    for (SizeType k = 0u; k != axes.size(); ++k) {
+        const FloatDPBounds error = from_float(set.space_models()[axes[k]].error().raw());
+        lower[nx + nc + k] = -error;
+        upper[nx + nc + k] = error;
+    }
 
     // The approximate simplex may suggest *any* dual multipliers: the
     // certificate below does not trust its feasibility or optimality.
@@ -144,10 +145,11 @@ OuterProjection2dResult outer_project2d_with_report(
             l[nx + i] = numeric_cast<FloatDPApproximation>(constraint.lower_bound().value()) - fe;
             u[nx + i] = numeric_cast<FloatDPApproximation>(constraint.upper_bound().value()) + fe;
         }
-        l[nx + nc] = static_cast<FloatDPApproximation>(-xa.error().raw());
-        u[nx + nc] = static_cast<FloatDPApproximation>(+xa.error().raw());
-        l[nx + nc + 1u] = static_cast<FloatDPApproximation>(-ya.error().raw());
-        u[nx + nc + 1u] = static_cast<FloatDPApproximation>(+ya.error().raw());
+        for (SizeType k = 0u; k != axes.size(); ++k) {
+            const auto error = set.space_models()[axes[k]].error().raw();
+            l[nx + nc + k] = static_cast<FloatDPApproximation>(-error);
+            u[nx + nc + k] = static_cast<FloatDPApproximation>(+error);
+        }
         try {
             lp_ready = possibly(solver.hotstarted_feasible(
                 l, u, A, b, vt, p, B, x, y));
@@ -157,28 +159,25 @@ OuterProjection2dResult outer_project2d_with_report(
         }
     }
 
-    std::vector<CertifiedSupportHalfplane2d> cuts;
-    cuts.reserve(directions);
-    SizeType simplex_cuts = 0u;
-    SizeType relaxed_cuts = 0u;
-    for (SizeType direction = 0u; direction != directions; ++direction) {
-        // Each direction is the exact pair of binary64 values chosen here.
-        const double angle = 2.0 * std::numbers::pi *
-                             static_cast<double>(direction) / static_cast<double>(directions);
-        const double dx = std::cos(angle), dy = std::sin(angle);
-        const FloatDPBounds bx = bd(dx), by = bd(dy);
+    std::vector<DirectionalSupport> supports;
+    supports.reserve(directions.size());
+    for (const auto& direction : directions) {
+        ARIADNE_PRECONDITION(direction.size() == axes.size());
         std::vector<FloatDPBounds> objective(np, zero);
         Vector<FloatDPApproximation> cost(np, FloatDPApproximation(0.0_x, dp));
-        for (SizeType j = 0u; j != nx; ++j) {
-            objective[j] = bx * from_float(xa.gradient(j)) +
-                           by * from_float(ya.gradient(j));
-            cost[j] = -(FloatDPApproximation(dx, dp) * FloatDPApproximation(xa.gradient(j)) +
-                        FloatDPApproximation(dy, dp) * FloatDPApproximation(ya.gradient(j)));
+        FloatDPBounds support = zero;
+        for (SizeType k = 0u; k != axes.size(); ++k) {
+            const auto& model = set.space_models()[axes[k]];
+            const FloatDPBounds weight = from_float(direction[k]);
+            const FloatDPApproximation approx_weight = numeric_cast<FloatDPApproximation>(direction[k]);
+            support += weight * from_float(model.value());
+            for (SizeType j = 0u; j != nx; ++j) {
+                objective[j] += weight * from_float(model.gradient(j));
+                cost[j] -= approx_weight * FloatDPApproximation(model.gradient(j));
+            }
+            objective[nx + nc + k] = weight;
+            cost[nx + nc + k] = -approx_weight;
         }
-        objective[nx + nc] = bx;
-        objective[nx + nc + 1u] = by;
-        cost[nx + nc] = -FloatDPApproximation(dx, dp);
-        cost[nx + nc + 1u] = -FloatDPApproximation(dy, dp);
 
         std::vector<FloatDPBounds> multipliers(nc, zero);
         bool used_simplex = false;
@@ -205,8 +204,6 @@ OuterProjection2dResult outer_project2d_with_report(
         // For any multiplier y: c*z <= y*b + sum(max((c-A^T*y)*l,
         //                                             (c-A^T*y)*u)).
         // Outward interval operations prove the bound independently of LP.
-        FloatDPBounds support = bx * from_float(xa.value()) +
-                                by * from_float(ya.value());
         for (SizeType i = 0u; i != nc; ++i)
             support += multipliers[i] * rhs[i];
         bool finite = true;
@@ -222,17 +219,89 @@ OuterProjection2dResult outer_project2d_with_report(
             }
             support += max(reduced * lower[j], reduced * upper[j]);
         }
-        if (!finite)
+        const FloatDP certified_upper = support.upper_raw();
+        if (!finite || !is_finite(certified_upper)) {
+            supports.push_back({std::nullopt, used_simplex});
+        } else {
+            supports.push_back({FloatDPUpperBound(certified_upper), used_simplex});
+        }
+    }
+    return {std::move(supports), simplex_failures};
+}
+
+} // namespace
+
+std::optional<FloatDPUpperBound> affine_support_upper_bound(
+    const ValidatedAffineConstrainedImageSet& set,
+    const Vector<FloatDP>& direction, bool attempt_simplex) {
+    ARIADNE_PRECONDITION(direction.size() == set.dimension());
+    std::vector<SizeType> axes;
+    for (SizeType i = 0u; i != direction.size(); ++i) {
+        ARIADNE_PRECONDITION(is_finite(direction[i]));
+        if (direction[i] != FloatDP(0u, dp)) {
+            axes.push_back(i);
+        }
+    }
+    // Zero is a sound upper bound even if the constrained source is empty.
+    if (axes.empty()) {
+        return FloatDPUpperBound(FloatDP(0u, dp));
+    }
+    Vector<FloatDP> query(axes.size(), FloatDP(0u, dp));
+    for (SizeType k = 0u; k != axes.size(); ++k) {
+        query[k] = direction[axes[k]];
+    }
+    return evaluate_affine_supports(set, axes, {query}, attempt_simplex).supports.front().upper;
+}
+
+OuterProjection2dResult outer_project2d_with_report(
+    const ValidatedAffineConstrainedImageSet& set,
+    SizeType xind, SizeType yind, SizeType directions, bool attempt_simplex) {
+    if (xind >= set.dimension() || yind >= set.dimension() || xind == yind) {
+        throw std::invalid_argument("Invalid or repeated affine projection coordinates");
+    }
+    if (directions == 0u) {
+        throw std::invalid_argument("Outer projection requires at least one support direction");
+    }
+
+    const auto box = set.bounding_box();
+    const double xl = box[xind].lower_bound().raw().get_d();
+    const double xu = box[xind].upper_bound().raw().get_d();
+    const double yl = box[yind].lower_bound().raw().get_d();
+    const double yu = box[yind].upper_bound().raw().get_d();
+    if (!std::isfinite(xl) || !std::isfinite(xu) ||
+        !std::isfinite(yl) || !std::isfinite(yu) ||
+        xl > xu || yl > yu) {
+        throw std::invalid_argument("Outer projection requires a finite validated bounding box");
+    }
+
+    // Retain the same two-axis relaxation and hot-start sequence as before.
+    std::vector<Vector<FloatDP>> queries;
+    queries.reserve(directions);
+    for (SizeType direction = 0u; direction != directions; ++direction) {
+        const double angle = 2.0 * std::numbers::pi *
+                             static_cast<double>(direction) / static_cast<double>(directions);
+        Vector<FloatDP> query(2u, FloatDP(ExactDouble(std::cos(angle)), dp));
+        query[1u] = FloatDP(ExactDouble(std::sin(angle)), dp);
+        queries.push_back(std::move(query));
+    }
+    const auto batch = evaluate_affine_supports(set, {xind, yind}, queries, attempt_simplex);
+    std::vector<CertifiedSupportHalfplane2d> cuts;
+    cuts.reserve(directions);
+    SizeType simplex_cuts = 0u;
+    SizeType relaxed_cuts = 0u;
+    for (SizeType i = 0u; i != directions; ++i) {
+        const auto& result = batch.supports[i];
+        if (!result.upper) {
             continue;
-        const double certified_upper = support.upper_raw().get_d();
-        if (!std::isfinite(certified_upper))
-            continue;
-        cuts.push_back({dx, dy, certified_upper});
-        if (nc != 0u) {
-            if (used_simplex)
+        }
+        const auto& query = queries[i];
+        cuts.push_back({query[0u].get_d(), query[1u].get_d(), result.upper->raw().get_d()});
+        if (set.number_of_constraints() != 0u) {
+            if (result.used_simplex) {
                 ++simplex_cuts;
-            else
+            } else {
                 ++relaxed_cuts;
+            }
         }
     }
     const std::array<double, 4> bounds{xl, xu, yl, yu};
@@ -249,7 +318,7 @@ OuterProjection2dResult outer_project2d_with_report(
         }
     }
     return {std::move(polygon), directions, cuts.size(), simplex_cuts,
-            relaxed_cuts, simplex_failures, box_unchanged};
+            relaxed_cuts, batch.simplex_failures, box_unchanged};
 }
 
 Polytope outer_project2d(const ValidatedAffineConstrainedImageSet& set,
