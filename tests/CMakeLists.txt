@@ -11,6 +11,7 @@ set(UNIT_TESTS
     test_polytope
     test_support_polygon
     test_support_function_set
+    test_zonotope
 )
 foreach(TEST IN LISTS UNIT_TESTS)
     add_executable(${TEST} ${TEST}.cpp)

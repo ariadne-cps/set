@@ -39,6 +39,7 @@
 #include "geometry/affine_remainder.hpp"
 #include "geometry/set_interface.hpp"
 #include "set/polytope.hpp"
+#include "set/zonotope.hpp"
 
 namespace Ariadne {
 
@@ -211,6 +212,15 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         requires (std::is_same_v<X, FloatBounds<PR>>)
         : SupportFunctionSet(SupportFunctionSet<Rational>(polytope), precision) {}
 
+    /** @brief Own a rational zonotope without enumerating its vertices. */
+    explicit SupportFunctionSet(const Zonotope<X>& set) requires (Arithmetic::exact)
+        : SupportFunctionSet(set.dimension(), set.centre().zero_element(),
+                             [set](const Vector<Raw>& d) { return set.support(d); }) {}
+
+    /** @brief Own a validated zonotope's existing native generator representation. */
+    explicit SupportFunctionSet(const Zonotope<X>& set) requires (!Arithmetic::exact)
+        : SupportFunctionSet(set.affine_remainder()) {}
+
     /** @brief Return the ambient dimension. */
     DimensionType dimension() const override { return _box.dimension(); }
 
@@ -231,19 +241,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
      *  Throws if no finite DP enclosure exists; native queries remain available.
      */
     UpperBoxType bounding_box() const override {
-        if constexpr (std::is_same_v<X, FloatDPBounds>) {
-            return _box;
-        } else {
-            UpperBoxType result(dimension());
-            for (SizeType i = 0u; i != dimension(); ++i) {
-                const FloatDP lo(Arithmetic::lower(_box[i]), down, dp);
-                const FloatDP hi(Arithmetic::upper(_box[i]), up, dp);
-                const FloatDPBounds enclosure(lo, hi);
-                Detail::SupportArithmetic<FloatDPBounds>::checked(enclosure);
-                result[i] = make_interval(enclosure);
-            }
-            return result;
-        }
+        return Detail::convex_native_box_to_dp(_box);
     }
 
     /** @brief Certify strict inclusion in an exact box via coordinate bounds. */

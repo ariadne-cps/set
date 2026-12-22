@@ -2,6 +2,7 @@
  *            set/zonotope.hpp
  *
  *  Copyright  2008-20  Alberto Casagrande, Pieter Collins
+ *  Copyright  2026     Luca Geretti
  *
  ****************************************************************************/
 
@@ -23,223 +24,245 @@
  */
 
 /** @file set/zonotope.hpp
- *  @brief Zonotopes in Euclidean space.
+ *  @brief Explicit exact and validated zonotopes in Euclidean space.
  */
 
 #ifndef ARIADNE_ZONOTOPE_HPP
 #define ARIADNE_ZONOTOPE_HPP
 
-#include <iosfwd>
+#include <ostream>
+#include <stdexcept>
+#include <type_traits>
 
-#include "algebra/matrix.hpp"
-#include "algebra/vector.hpp"
-#include "foundation/logical.hpp"
-#include "geometry/declarations.hpp"
+#include "geometry/affine_remainder.hpp"
 #include "geometry/set_interface.hpp"
+#include "numeric/rational.hpp"
 
 namespace Ariadne {
 
-template<class X>
-class Vector;
-template<class X>
-class Matrix;
+namespace Detail {
 
-class Zonotope;
-template<class BS>
-class ListSet;
-
-template<class X>
-class Affine;
-
-/*!\brief A zonotope of arbitrary dimension.
- *
- * A zonotope is a set of the form \f$c+Ge\f$, where \f$||e||_{\infty}\leq1\f$.
- * The columns of the matrix \f$G\f$ are the <em>generators</em> of the
- * zonotope.
- *
- * Zonotopes are always is_bounded.
- * A zonotope always contains its centre point, so can never be empty.
- * However, it may not be regular.
- *
- *
- * The intersection and membership tests may be performed using algorithms from: <br>
- * Guibas, Leonidas J.; Nguyen, An; Zhang, Li, "Zonotopes as bounding volumes."
- * <i>Proceedings of the Fourteenth Annual ACM-SIAM Symposium on Discrete Algorithms</i>
- * (Baltimore, MD, 2003),  803--812, ACM, New York, 2003.
- *
- * \b Storage: A %Zonotope in dimension d with n generators is described by
- * d(n+1) real numbers. The ith component of the centre is given by the
- * ith element, and the ith component of the kth generator is given by the
- * (kd+i)th element.
+/** @brief Convert a native coordinate enclosure to Geometry's DP interface.
+ *  Native rational and MP queries are independent of this conversion.
  */
+template<class B>
+UpperBoxType convex_native_box_to_dp(const B& box) {
+    if constexpr (std::is_same_v<B, UpperBoxType>) {
+        return box;
+    } else {
+        UpperBoxType result(box.dimension());
+        for (SizeType i = 0u; i != box.dimension(); ++i) {
+            const auto& interval = box[i];
+            const FloatDPBounds enclosed = [&]() {
+                if constexpr (std::is_same_v<B, RationalBox>) {
+                    return FloatDPBounds(interval.lower_bound(), interval.upper_bound(), dp);
+                } else {
+                    return FloatDPBounds(FloatDP(interval.lower_bound().raw(), down, dp),
+                                         FloatDP(interval.upper_bound().raw(), up, dp));
+                }
+            }();
+            if (!is_finite(enclosed.lower_raw()) || !is_finite(enclosed.upper_raw()) ||
+                enclosed.lower_raw() > enclosed.upper_raw()) {
+                throw std::overflow_error("Nonfinite DP convex set enclosure");
+            }
+            result[i] = make_interval(enclosed);
+        }
+        return result;
+    }
+}
 
-class Zonotope
-    : public CompactSetInterface
-
-{
-  private:
-    Vector<FloatDP> _centre;
-    Matrix<FloatDP> _generators;
-    Vector<FloatDP> _error;
-
+/** @brief Exact generator storage, using Algebra's rational matrix/vector operations.
+ *  Validated generator storage instead uses Geometry's AffineRemainder directly.
+ */
+class RationalZonotopeData {
   public:
-    //!@{
-    //! \name Constructors and destructors
-    /*! \brief Virtual destructor. */
-    virtual ~Zonotope() = default;
-    /*! \brief Default constructor yields a zonotope with dimension zero and no generators. */
-    explicit Zonotope();
-    /*! \brief Construct a zonotope of dimension \a d with no generators. */
-    explicit Zonotope(DimensionType d);
-    /*! \brief Construct a zonotope of dimension \a n with centre at the origin and \a m generators. */
-    explicit Zonotope(DimensionType d, SizeType m);
+    using Raw = Rational;
+    using BoxType = RationalBox;
 
-    /*! \brief Construct from centre, generators, and a uniform error term. */
-    explicit Zonotope(const Vector<FloatDP>& c, const Matrix<FloatDP>& G, const Vector<FloatDP>& e);
-    /*! \brief Construct from centre and generators. */
-    explicit Zonotope(const Vector<FloatDP>& c, const Matrix<FloatDP>& G);
-    /*! \brief Construct from interval centre and a generator matrix. */
-    explicit Zonotope(const Vector<ExactIntervalType>& c, const Matrix<FloatDP>& G);
-    /*! \brief Construct from centre and an interval generator matrix. */
-    explicit Zonotope(const Vector<FloatDP>& c, const Matrix<ExactIntervalType>& G);
-    /*! \brief Construct from an interval centre and an interval generator matrix. */
-    explicit Zonotope(const Vector<ExactIntervalType>& c, const Matrix<ExactIntervalType>& G);
+    /** @brief Store finite exact centre, generators and nonnegative axis radii. */
+    RationalZonotopeData(const Vector<Raw>& centre, const Matrix<Raw>& generators,
+                         const Vector<Raw>& error);
 
-    /*! \brief Construct a zonotope of dimension \a d with centre at the origin and \a m generators from the data beginning at \a ptr. */
-    template<class XX>
-    explicit Zonotope(DimensionType d, SizeType m, const XX* ptr);
+    /** @brief Convert a finite nonempty rational box exactly. */
+    static RationalZonotopeData from_box(const BoxType& box);
 
-    /*! \brief Construct a zonotope of dimension \a d with \a m generators from raw data.
-     *  The data format is (c0,G00,G01,...,G0m,e0,c1,G10,...,G1m,e1,...).
-     */
-    explicit Zonotope(InitializerList<std::tuple<FloatDP, InitializerList<FloatDP>, FloatDP>> lst);
+    /** @brief Return ambient dimension. */
+    DimensionType dimension() const { return _centre.size(); }
+    /** @brief Return number of explicit generators, excluding axis radii. */
+    SizeType number_of_generators() const { return _generators.column_size(); }
+    /** @brief Return point centre. */
+    const Vector<Raw>& centre() const { return _centre; }
+    /** @brief Return generator columns. */
+    const Matrix<Raw>& generators() const { return _generators; }
+    /** @brief Return exact independent axis radii. */
+    const Vector<Raw>& error() const { return _error; }
+    /** @brief Exact directional support. */
+    Raw support(const Vector<Raw>& direction) const;
+    /** @brief Exact coordinate extrema. */
+    BoxType bounding_box() const;
+    /** @brief Exact linear image, retaining transformed axis generators. */
+    RationalZonotopeData linear_image(const Matrix<Raw>& matrix) const;
+    /** @brief Exact Minkowski sum, concatenating independent generators. */
+    RationalZonotopeData minkowski_sum(const RationalZonotopeData& other) const;
 
-    /*! \brief Convert from a box. */
-    Zonotope(const ExactBoxType& r);
-    /*! \brief Copy constructor. */
-    Zonotope(const Zonotope& z);
-    /*! \brief Copy assignment operator. */
-    Zonotope& operator=(const Zonotope& z);
-    /*! \brief Cloning operator. */
-    Zonotope* clone() const;
-    //!@}
-
-    //!@{
-    //! \name Logical predicates
-    /*! \brief Test for equality of representation. */
-    friend Bool operator==(const Zonotope& z1, const Zonotope& z2);
-    //!@}
-
-    //!@{
-    //! \name Data access
-    /*! \brief The dimension of the zonotope. */
-    DimensionType dimension() const;
-
-    /*! \brief The number of generators of the zonotope. */
-    SizeType number_of_generators() const;
-
-    /*! \brief The domain. */
-    Vector<ExactIntervalType> domain() const;
-
-    /*! \brief The centre. */
-    const Vector<FloatDP>& centre() const;
-
-    /*! \brief The matrix of principle directions. */
-    const Matrix<FloatDP>& generators() const;
-
-    /*! \brief The uniform error bound. */
-    const Vector<FloatDP>& error() const;
-
-    /*! \brief A bounding box for the set. */
-    UpperBoxType bounding_box() const;
-
-    /*! \brief The radius of the set in the supremum norm. */
-    FloatDP radius() const;
-
-    /*! \brief Test if the set contains a point. */
-    ValidatedKleenean contains(const ExactPoint& pt) const;
-
-    /*! \brief Test if the set is disjoint from a box. */
-    ValidatedKleenean separated(const ExactBoxType& bx) const;
-    /*! \brief Test if the set is a inside of a box. */
-    ValidatedKleenean inside(const ExactBoxType& bx) const;
-
-    //!@}
-
-    //!@{
-    //! \name Geometric binary predicates
-    /*! \brief Tests disjointness of \a z and \a r. */
-    friend ValidatedKleenean separated(const Zonotope& z, const ExactBoxType& r);
-    /*! \brief Tests if \a z and \a r intersect. */
-    friend ValidatedKleenean overlaps(const Zonotope& z, const ExactBoxType& r);
-    /*! \brief Tests inclusion of \a z in \a r. */
-    friend ValidatedKleenean inside(const Zonotope& z, const ExactBoxType& r);
-    /*! \brief Tests disjointness of \a r and \a z. */
-    friend ValidatedKleenean separated(const ExactBoxType& r, const Zonotope& z);
-    //!@}
-
-    //!@{
-    //! \name Approximation operations.
-    /*! \brief Compute an simplified approximation of the zonotope \a z. */
-    friend Zonotope approximation(const Zonotope& z);
-    /*! \brief Compute an over-approximation of the zonotope \a z. */
-    friend Zonotope over_approximation(const Zonotope& z);
-    /*! \brief Compute an over-approximation of the zonotope \a z without a uniform error term. */
-    friend Zonotope error_free_over_approximation(const Zonotope&);
-    /*! \brief Compute an over-approximation of the zonotope \a z by a non-coordinate aligned orthotope. */
-    friend Zonotope orthogonal_over_approximation(const Zonotope&);
-    /*! \brief Compute an over-approximation of a zonotope \a z with nonsingular generator matrix. */
-    friend Zonotope nonsingular_over_approximation(const Zonotope&);
-    /*! \brief Compute a cascade-over-approximation of the zonotope \a z with \a b blocks of \a d generators. */
-    friend Zonotope cascade_over_approximation(const Zonotope& z, SizeType b);
-    //!@}
-
-    //!@{
-    //! \name Function operations.
-    /*! \brief Compute the image of \a z under a function given by the affine form \a af. */
-    friend Zonotope apply(const Vector<Affine<ExactIntervalType>>& af, const Zonotope& z);
-    friend Zonotope apply(const VectorMultivariateFunction<ValidatedTag>& f, const Zonotope& z);
-    //!@}
-
-    //!@{
-    //! \name Input/output.
-    /*! \brief Write to an output stream. */
-    OutputStream& _write(OutputStream& os) const;
-    /*! \brief Draw on a canvas. */
-    //!@}
+  private:
+    Vector<Raw> _centre;
+    Matrix<Raw> _generators;
+    Vector<Raw> _error;
 };
 
-ValidatedKleenean empty(const Zonotope& z);
-ValidatedKleenean is_bounded(const Zonotope& z);
-FloatDP radius(const Zonotope& z);
-ExactBoxType bounding_box(const Zonotope& z);
-
-ValidatedKleenean contains(const Zonotope& z, const ExactPoint& pt);
-ValidatedKleenean separated(const Zonotope& z, const ExactBoxType& r);
-ValidatedKleenean overlaps(const Zonotope& z, const ExactBoxType& r);
-ValidatedKleenean inside(const Zonotope& z, const ExactBoxType& r);
-
-ValidatedKleenean separated(const Zonotope& z1, const Zonotope& z2);
-
-ListSet<Zonotope> split(const Zonotope& z);
-
-Zonotope approximation(const Zonotope& z);
-Zonotope over_approximation(const Zonotope& z);
-Zonotope error_free_over_approximation(const Zonotope&);
-Zonotope orthogonal_over_approximation(const Zonotope&);
-Zonotope nonsingular_over_approximation(const Zonotope&);
-Zonotope cascade_over_approximation(const Zonotope& z, SizeType b);
-Zonotope orthogonal_approximation(const Zonotope& z);
-
-Zonotope apply(const Affine<ExactIntervalType>& af, const Zonotope& z);
-Zonotope apply(const VectorMultivariateFunction<ValidatedTag>& f, const Zonotope& z);
-
-OutputStream& operator<<(OutputStream& os, const Zonotope& z);
-InputStream& operator>>(InputStream& is, Zonotope& z);
-
+/** @brief Select the existing validated generator backend. */
 template<class X>
-inline Zonotope::Zonotope(DimensionType d, SizeType m, const X* ptr)
-    : _centre(d, ptr), _generators(d, m, ptr + d), _error(d) {
+struct ZonotopeBackend {
+    using Type = AffineRemainder<typename X::RawType::PrecisionType>;
+};
+
+/** @brief Select exact rational generator storage. */
+template<>
+struct ZonotopeBackend<Rational> {
+    using Type = RationalZonotopeData;
+};
+
+} // namespace Detail
+
+/** @brief Nonempty zonotope c + G[-1,1]^m + diag(e)[-1,1]^n.
+ *
+ *  Rational operations are exact; validated DP/MP operations return
+ *  outward enclosures when arithmetic or coefficient uncertainty requires it.
+ *  The independent coordinate radii e are not counted as explicit columns.
+ *  No vertex enumeration is needed. The validated backend is the existing
+ *  AffineRemainder, not a second implementation of its numerical algorithms.
+ */
+template<class X>
+class Zonotope : public ValidatedEuclideanCompactSetInterface {
+    static_assert(std::is_same_v<X, Rational> || std::is_same_v<X, FloatDPBounds> ||
+                  std::is_same_v<X, FloatMPBounds>);
+    static constexpr bool exact = std::is_same_v<X, Rational>;
+
+  public:
+    using Backend = typename Detail::ZonotopeBackend<X>::Type;
+    using Raw = typename Backend::Raw;
+    using NativeBox = typename Backend::BoxType;
+
+    /** @brief Own a generator representation in positive ambient dimension. */
+    explicit Zonotope(const Backend& data) : _data(data) {
+        ARIADNE_PRECONDITION(data.dimension() != 0u);
+    }
+
+    /** @brief Construct from finite point data and nonnegative coordinate radii. */
+    Zonotope(const Vector<Raw>& centre, const Matrix<Raw>& generators, const Vector<Raw>& error)
+        : Zonotope(Backend(centre, generators, error)) {}
+
+    /** @brief Construct a zonotope with no independent residual radii. */
+    Zonotope(const Vector<Raw>& centre, const Matrix<Raw>& generators)
+        : Zonotope(centre, generators, Vector<Raw>(centre.size(), centre.zero_element())) {}
+
+    /** @brief Convert a rational box exactly. */
+    explicit Zonotope(const RationalBox& box) requires (exact)
+        : Zonotope(Backend::from_box(box)) {}
+
+    /** @brief Enclose an exact floating-point box at an explicit precision. */
+    template<class PR>
+    Zonotope(const ExactBoxType& box, PR precision) requires (std::is_same_v<X, FloatBounds<PR>>)
+        : Zonotope(Backend::from_box(box, precision)) {}
+
+    /** @brief Enclose an exact box at double precision. */
+    explicit Zonotope(const ExactBoxType& box) requires (std::is_same_v<X, FloatDPBounds>)
+        : Zonotope(box, dp) {}
+
+    /** @brief Ambient dimension. */
+    DimensionType dimension() const override { return _data.dimension(); }
+    /** @brief Number of explicitly stored generator columns. */
+    SizeType number_of_generators() const { return _data.number_of_generators(); }
+    /** @brief Point centre. */
+    const Vector<Raw>& centre() const { return _data.centre(); }
+    /** @brief Explicit generator columns. */
+    const Matrix<Raw>& generators() const { return _data.generators(); }
+    /** @brief Nonnegative coordinate radii. */
+    const Vector<Raw>& error() const { return _data.error(); }
+
+    /** @brief Exact support in a rational direction. */
+    Rational support(const Vector<Raw>& direction) const requires (exact) {
+        return _data.support(direction);
+    }
+
+    /** @brief Certified upper support in a finite point direction. */
+    auto support_upper_bound(const Vector<Raw>& direction) const requires (!exact) {
+        return _data.support(direction);
+    }
+
+    /** @brief Expose the native validated generator backend for sound adaptation. */
+    const Backend& affine_remainder() const requires (!exact) { return _data; }
+
+    /** @brief Native coordinate bounds, without conversion to DP. */
+    NativeBox native_bounding_box() const { return _data.bounding_box(); }
+
+    /** @brief Coordinate enclosure in Geometry's existing DP interface. */
+    UpperBoxType bounding_box() const override {
+        return Detail::convex_native_box_to_dp(native_bounding_box());
+    }
+
+    /** @brief Certify strict interior inclusion via coordinate extrema. */
+    ValidatedLowerKleenean inside(const ExactBoxType& box) const override {
+        ARIADNE_PRECONDITION(box.dimension() == dimension());
+        return widen(bounding_box()).inside(box);
+    }
+
+    /** @brief Certify separation via coordinate enclosure; inconclusive is not overlap. */
+    ValidatedLowerKleenean separated(const ExactBoxType& box) const override {
+        ARIADNE_PRECONDITION(box.dimension() == dimension());
+        return widen(bounding_box()).separated(box);
+    }
+
+    /** @brief Copy the explicit generator data. */
+    Zonotope* clone() const override { return new Zonotope(*this); }
+
+    /** @brief Write the generator representation. */
+    OutputStream& _write(OutputStream& os) const override {
+        return os << "Zonotope(centre=" << centre() << ", generators=" << generators()
+                  << ", error=" << error() << ")";
+    }
+
+    /** @brief Outer reduction of explicit generators using the native validated policy. */
+    void reduce(SizeType max_generators) requires (!exact) { _data.reduce(max_generators); }
+
+    /** @brief Exact rational or validated interval linear image. */
+    friend Zonotope linear_image(const Matrix<X>& matrix, const Zonotope& set) {
+        ARIADNE_PRECONDITION(matrix.row_size() != 0u);
+        return Zonotope(set._data.linear_image(matrix));
+    }
+
+    /** @brief Validated linear image under a finite point matrix. */
+    friend Zonotope linear_image(const Matrix<Raw>& matrix, const Zonotope& set) requires (!exact) {
+        ARIADNE_PRECONDITION(matrix.row_size() != 0u);
+        return Zonotope(set._data.linear_image(matrix));
+    }
+
+    /** @brief Minkowski sum with independent generator coefficients. */
+    friend Zonotope minkowski_sum(const Zonotope& a, const Zonotope& b) {
+        return Zonotope(a._data.minkowski_sum(b._data));
+    }
+
+    /** @brief Translate by a point vector, preserving certified rounding semantics. */
+    friend Zonotope translate(const Zonotope& set, const Vector<Raw>& offset) {
+        ARIADNE_PRECONDITION(offset.size() == set.dimension());
+        return minkowski_sum(set, Zonotope(offset,
+            Matrix<Raw>(set.dimension(), 0u, offset.zero_element())));
+    }
+
+  private:
+    Backend _data;
+};
+
+using RationalZonotope = Zonotope<Rational>;
+using FloatDPValidatedZonotope = Zonotope<FloatDPBounds>;
+using FloatMPValidatedZonotope = Zonotope<FloatMPBounds>;
+
+/** @brief Affine image using the same linear image and translation operations. */
+template<class X, class M>
+Zonotope<X> affine_image(const Matrix<M>& matrix, const Vector<typename Zonotope<X>::Raw>& offset,
+                         const Zonotope<X>& set) {
+    return translate(linear_image(matrix, set), offset);
 }
 
 } // namespace Ariadne

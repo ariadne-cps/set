@@ -35,6 +35,7 @@
 #include "set/list_set.hpp"
 #include "set/multifunction_image.hpp"
 #include "set/support_function_set.hpp"
+#include "set/zonotope.hpp"
 
 #include "ariadne-constraint-solving.hpp"
 #include "ariadne-linear-programming.hpp"
