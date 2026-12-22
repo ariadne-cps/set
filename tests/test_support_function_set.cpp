@@ -302,6 +302,77 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(Rational(interface_box[0u].lower_bound().raw()) <= third);
     }
 
+    /** @brief Check explicit empty-set semantics without changing nonempty constructors. */
+    template<class S>
+    Void check_empty(const S& empty, const S& nonempty, const typename S::Raw& zero,
+                     const typename S::Raw& one) {
+        using F = typename S::Raw;
+        const Vector<F> origin(2u, zero), d(2u, one);
+        ARIADNE_TESTING_PROVE(empty.empty());
+        ARIADNE_TESTING_PROVE(!nonempty.empty());
+        ARIADNE_TESTING_EXPECT_EQUAL(empty.dimension(), 2u);
+        const auto get_support = [](const S& s, const Vector<F>& direction) -> F {
+            if constexpr (std::is_same_v<typename S::Bounds, Rational>) {
+                return s.support(direction);
+            } else {
+                return s.support_upper_bound(direction).raw();
+            }
+        };
+        ARIADNE_TESTING_PROVE(is_inf(get_support(empty, origin)));
+        ARIADNE_TESTING_PROVE(get_support(empty, origin) < zero);
+        ARIADNE_TESTING_PROVE(is_inf(get_support(empty, d)));
+        ARIADNE_TESTING_PROVE(get_support(empty, d) < zero);
+        ARIADNE_TESTING_PROVE(get_support(nonempty, origin) == zero);
+        const auto native = empty.native_bounding_box();
+        ARIADNE_TESTING_PROVE(definitely(native[0u].is_empty()));
+        ARIADNE_TESTING_PROVE(definitely(empty.bounding_box().is_empty()));
+        const auto unit = ExactBoxType::unit_box(2u);
+        ARIADNE_TESTING_PROVE(definitely(empty.inside(unit)));
+        ARIADNE_TESTING_PROVE(definitely(empty.separated(unit, 0u)));
+        ARIADNE_TESTING_PROVE(definitely(empty.separated_in_direction(unit, origin)));
+        ARIADNE_TESTING_PROVE(definitely(nonempty.separated_in_direction(empty, origin)));
+
+        ARIADNE_TESTING_PROVE(minkowski_sum(empty, nonempty).empty());
+        ARIADNE_TESTING_PROVE(minkowski_sum(nonempty, empty).empty());
+        ARIADNE_TESTING_PROVE(minkowski_sum(empty, empty).empty());
+        ARIADNE_TESTING_PROVE(convex_hull(empty, empty).empty());
+        ARIADNE_TESTING_PROVE(get_support(convex_hull(empty, nonempty), d) == get_support(nonempty, d));
+        ARIADNE_TESTING_PROVE(get_support(convex_hull(nonempty, empty), d) == get_support(nonempty, d));
+        ARIADNE_TESTING_PROVE(translate(empty, d).empty());
+        const auto projected = linear_image(Matrix<F>(1u, 2u, zero), empty);
+        ARIADNE_TESTING_PROVE(projected.empty());
+        ARIADNE_TESTING_EXPECT_EQUAL(projected.dimension(), 1u);
+        ARIADNE_TESTING_PROVE(get_support(projected, Vector<F>(1u, zero)) < zero);
+        ARIADNE_TESTING_EXPECT_EXCEPTION(get_support(empty, Vector<F>(1u, one)));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(linear_image(Matrix<F>(2u, 1u, one), empty));
+        std::unique_ptr<S> copy(empty.clone());
+        ARIADNE_TESTING_PROVE(copy->empty());
+        const ValidatedEuclideanCompactSet wrapped(empty);
+        ARIADNE_TESTING_PROVE(definitely(wrapped.bounding_box().is_empty()));
+    }
+
+    /** @brief Empty sets preserve dimension, precision and the composition laws. */
+    Void test_empty_sets() {
+        const auto qempty = RationalSupportFunctionSet::empty_set(2u);
+        const RationalSupportFunctionSet qpoint(RationalBox({
+            RationalInterval(Rational(0), Rational(0)), RationalInterval(Rational(0), Rational(0))}));
+        check_empty(qempty, qpoint, Rational(0), Rational(1));
+        const auto dempty = DPSet::empty_set(2u);
+        check_empty(dempty, DPSet(box(0, 0, 0, 0)), Raw(0u, dp), Raw(1u, dp));
+        const MultiplePrecision precision(80u);
+        using M = FloatMPValidatedSupportFunctionSet;
+        const auto mempty = M::empty_set(2u, precision);
+        check_empty(mempty, M(box(0, 0, 0, 0), precision), FloatMP(0u, precision), FloatMP(1u, precision));
+        const auto converted_dp = DPSet(qempty, dp);
+        const auto converted_mp = M(qempty, precision);
+        ARIADNE_TESTING_PROVE(converted_dp.empty());
+        ARIADNE_TESTING_PROVE(converted_mp.empty());
+        ARIADNE_TESTING_PROVE(converted_mp.support_upper_bound(Vector<FloatMP>(2u, FloatMP(0u, precision))).raw() < FloatMP(0u, precision));
+        ARIADNE_TESTING_PROVE(converted_mp.native_bounding_box()[0u].lower_bound().raw().precision() == precision);
+        ARIADNE_TESTING_EXPECT_EXCEPTION(RationalSupportFunctionSet::empty_set(0u));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(minkowski_sum(dempty, DPSet::empty_set(1u)));
+    }
+
     /** @brief Run the same certified arithmetic contract at both precisions. */
     Void test_validated_precisions() {
         check_validated_against_exact(dp);
@@ -320,5 +391,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_directional_separation);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_rational_support);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_validated_precisions);
+    ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_empty_sets);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }

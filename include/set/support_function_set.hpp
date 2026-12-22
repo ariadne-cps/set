@@ -57,6 +57,7 @@ struct SupportArithmetic {
 
     static Raw zero(const NativeLeaf& leaf) { return Raw(0u, leaf.precision()); }
     static Raw one(const Raw& z) { return Raw(1u, z.precision()); }
+    static Raw negative_infinity(const Raw& z) { return neg(Raw::inf(z.precision())); }
 
     static void check_point(const Raw& x, const Raw& z) {
         ARIADNE_PRECONDITION(x.precision() == z.precision() && is_finite(x));
@@ -99,6 +100,7 @@ struct SupportArithmetic<Rational> {
 
     static Raw zero(const NativeLeaf&) { return Raw(0); }
     static Raw one(const Raw&) { return Raw(1); }
+    static Raw negative_infinity(const Raw&) { return neg(Raw::inf()); }
 
     static void check_point(const Raw& x, const Raw&) {
         ARIADNE_PRECONDITION(is_finite(x));
@@ -142,11 +144,13 @@ template<class X> SupportFunctionSet<X> convex_hull(const SupportFunctionSet<X>&
 template<class X> SupportFunctionSet<X> translate(const SupportFunctionSet<X>&, const Vector<typename SupportFunctionSet<X>::Raw>&);
 template<class X> SupportFunctionSet<X> linear_image(const Matrix<X>&, const SupportFunctionSet<X>&);
 
-/** @brief Nonempty compact convex set with exact or certified upper support.
+/** @brief Compact convex set with exact or certified upper support.
  *
  *  X is Rational, FloatDPBounds or FloatMPBounds. The mathematical set is
  *  defined by the originating leaf and geometric operations. Rational support
- *  is exact; validated support is a finite outward upper bound. Copies own
+ *  is exact; validated support is a finite outward upper bound for nonempty
+ *  sets. A known empty set has support -infinity in every direction,
+ *  including zero. Copies own
  *  immutable shared evaluators. Arbitrary point directions are supported.
  *  Native coordinate bounds retain the arithmetic type; the existing
  *  Euclidean compact-set interface exposes a DP outer box.
@@ -221,15 +225,35 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     explicit SupportFunctionSet(const Zonotope<X>& set) requires (!Arithmetic::exact)
         : SupportFunctionSet(set.affine_remainder()) {}
 
+    /** @brief Construct a known empty rational set in the given positive dimension. */
+    static SupportFunctionSet empty_set(DimensionType n) requires (Arithmetic::exact) {
+        return SupportFunctionSet(n, Raw(0), Evaluator{});
+    }
+
+    /** @brief Construct a known empty validated set at the requested precision. */
+    template<class PR>
+    static SupportFunctionSet empty_set(DimensionType n, PR precision)
+        requires (std::is_same_v<X, FloatBounds<PR>>) {
+        return SupportFunctionSet(n, Raw(0u, precision), Evaluator{});
+    }
+
+    /** @brief Construct a known empty set at double precision. */
+    static SupportFunctionSet empty_set(DimensionType n) requires (std::is_same_v<X, FloatDPBounds>) {
+        return empty_set(n, dp);
+    }
+
+    /** @brief Whether this handle is explicitly empty, not a feasibility guess. */
+    bool empty() const { return !_evaluate; }
+
     /** @brief Return the ambient dimension. */
     DimensionType dimension() const override { return _box.dimension(); }
 
-    /** @brief Evaluate exact rational support. */
+    /** @brief Evaluate exact rational support, or -infinity for the empty set. */
     Raw support(const Vector<Raw>& direction) const requires (Arithmetic::exact) {
         return evaluate(direction);
     }
 
-    /** @brief Evaluate a finite certified support upper bound. */
+    /** @brief Evaluate a finite certified support upper bound, or -infinity if empty. */
     Upper support_upper_bound(const Vector<Raw>& direction) const requires (!Arithmetic::exact) {
         return Upper(evaluate(direction));
     }
@@ -241,12 +265,18 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
      *  Throws if no finite DP enclosure exists; native queries remain available.
      */
     UpperBoxType bounding_box() const override {
+        if (empty()) {
+            return UpperBoxType(dimension());
+        }
         return Detail::convex_native_box_to_dp(_box);
     }
 
     /** @brief Certify strict inclusion in an exact box via coordinate bounds. */
     ValidatedLowerKleenean inside(const ExactBoxType& box) const override {
         ARIADNE_PRECONDITION(box.dimension() == dimension());
+        if (empty()) {
+            return true;
+        }
         return widen(bounding_box()).inside(box);
     }
 
@@ -263,6 +293,9 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
                                                   const Vector<Raw>& direction) const {
         ARIADNE_PRECONDITION(box.dimension() == dimension());
         check_direction(direction);
+        if (empty()) {
+            return true;
+        }
         Rational minimum(0);
         bool finite = true;
         for (SizeType i = 0u; i != dimension(); ++i) {
@@ -297,6 +330,9 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         ARIADNE_PRECONDITION(other.dimension() == dimension());
         const Vector<Raw> opposite(-direction);
         other.check_direction(opposite);
+        if (empty() || other.empty()) {
+            return true;
+        }
         return Rational(evaluate(direction)) + Rational(other.evaluate(opposite)) < Rational(0);
     }
 
@@ -308,6 +344,9 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
      */
     ValidatedLowerKleenean separated(const ExactBoxType& box, SizeType direction_budget) const {
         ARIADNE_PRECONDITION(box.dimension() == dimension());
+        if (empty()) {
+            return true;
+        }
         for (SizeType i = 0u; i != dimension(); ++i) {
             const auto& lo = box[i].lower_bound();
             const auto& hi = box[i].upper_bound();
@@ -361,6 +400,9 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
 
     /** @brief Write the native coordinate enclosure. */
     OutputStream& _write(OutputStream& os) const override {
+        if (empty()) {
+            return os << "SupportFunctionSet(dimension=" << dimension() << ", empty)";
+        }
         return os << "SupportFunctionSet(dimension=" << dimension() << ", box=" << _box << ")";
     }
 
@@ -393,12 +435,21 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         return Raw(0);
     }
 
-    /** @brief Construct an internally certified evaluator and cache axis supports. */
+    /** @brief Construct a certified evaluator and cache axis supports; a null evaluator is explicitly empty. */
     SupportFunctionSet(DimensionType n, const Raw& zero, Evaluator evaluator)
-        : _zero(zero), _evaluate(std::make_shared<const Evaluator>(std::move(evaluator))),
+        : _zero(zero), _evaluate(evaluator ? std::make_shared<const Evaluator>(std::move(evaluator))
+                                            : nullptr),
           _box(n, Arithmetic::interval(zero, zero)) {
         ARIADNE_PRECONDITION(n != 0u);
         const Raw one = Arithmetic::one(_zero);
+        if (empty()) {
+            using I = typename NativeBox::IntervalType;
+            // Deliberately reversed endpoints, at the requested native
+            // precision. Do not pass an empty interval through FloatBounds.
+            _box = NativeBox(n, I(typename I::LowerBoundType(one),
+                                 typename I::UpperBoundType(_zero)));
+            return;
+        }
         Vector<Raw> d(n, _zero);
         for (SizeType i = 0u; i != n; ++i) {
             d[i] = one;
@@ -419,9 +470,12 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         }
     }
 
-    /** @brief Evaluate using the selected contract; zero support is exact. */
+    /** @brief Evaluate support, handling the empty set before zero direction. */
     Raw evaluate(const Vector<Raw>& direction) const {
         check_direction(direction);
+        if (empty()) {
+            return Arithmetic::negative_infinity(_zero);
+        }
         bool is_zero = true;
         for (SizeType i = 0u; i != dimension(); ++i) {
             if (direction[i] != _zero) {
@@ -474,13 +528,13 @@ template<class PR>
 SupportFunctionSet<X>::SupportFunctionSet(const RationalSupportFunctionSet& source, PR precision)
     requires (std::is_same_v<X, FloatBounds<PR>>)
     : SupportFunctionSet(source.dimension(), Raw(0u, precision),
-                         [source, precision](const Vector<Raw>& d) {
+                         source.empty() ? Evaluator{} : Evaluator([source, precision](const Vector<Raw>& d) {
                              Vector<Rational> exact(d.size(), Rational(0));
                              for (SizeType i = 0u; i != d.size(); ++i) {
                                  exact[i] = Rational(d[i]);
                              }
                              return Arithmetic::checked(X(source.support(exact), precision));
-                         }) {}
+                         })) {}
 
 /** @brief Minkowski sum, with independent operands in the same arithmetic. */
 template<class X>
@@ -489,6 +543,9 @@ SupportFunctionSet<X> minkowski_sum(const SupportFunctionSet<X>& a, const Suppor
     using A = Detail::SupportArithmetic<X>;
     ARIADNE_PRECONDITION(a.dimension() == b.dimension());
     A::check_point(b._zero, a._zero);
+    if (a.empty() || b.empty()) {
+        return S(a.dimension(), a._zero, typename S::Evaluator{});
+    }
     return S(a.dimension(), a._zero, [a, b](const Vector<typename S::Raw>& d) {
         return A::checked(X(a.evaluate(d)) + X(b.evaluate(d)));
     });
@@ -501,6 +558,12 @@ SupportFunctionSet<X> convex_hull(const SupportFunctionSet<X>& a, const SupportF
     using A = Detail::SupportArithmetic<X>;
     ARIADNE_PRECONDITION(a.dimension() == b.dimension());
     A::check_point(b._zero, a._zero);
+    if (a.empty()) {
+        return b;
+    }
+    if (b.empty()) {
+        return a;
+    }
     return S(a.dimension(), a._zero, [a, b](const Vector<typename S::Raw>& d) {
         const auto first = a.evaluate(d);
         const auto second = b.evaluate(d);
@@ -514,6 +577,9 @@ SupportFunctionSet<X> translate(const SupportFunctionSet<X>& set, const Vector<t
     using S = SupportFunctionSet<X>;
     using A = Detail::SupportArithmetic<X>;
     set.check_direction(displacement);
+    if (set.empty()) {
+        return set;
+    }
     const Vector<X> offset(displacement);
     return S(set.dimension(), set._zero, [set, offset](const Vector<typename S::Raw>& d) {
         return A::checked(X(set.evaluate(d)) + dot(Vector<X>(d), offset));
@@ -533,6 +599,9 @@ SupportFunctionSet<X> linear_image(const Matrix<X>& matrix, const SupportFunctio
         for (SizeType j = 0u; j != matrix.column_size(); ++j) {
             A::check_scalar(matrix[i][j], set._zero);
         }
+    }
+    if (set.empty()) {
+        return S(matrix.row_size(), set._zero, typename S::Evaluator{});
     }
     const Matrix<X> transposed(transpose(matrix));
     return S(matrix.row_size(), set._zero, [transposed, set](const Vector<typename S::Raw>& d) {
