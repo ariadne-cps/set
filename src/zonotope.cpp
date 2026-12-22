@@ -31,6 +31,8 @@
 
 #include <limits>
 
+#include "linear-programming/linear_simplex_algorithm.hpp"
+
 namespace Ariadne {
 namespace Detail {
 
@@ -50,6 +52,169 @@ SizeType generator_count(SizeType a, SizeType b) {
         throw std::length_error("Zonotope: too many generators");
     }
     return a + b;
+}
+
+/** @brief Certify feasibility of A*z=b, -1<=z_j<=1.
+ *
+ *  Use the existing exact simplex as a candidate producer. Artificial
+ *  positive/negative residual variables make the phase-I equality matrix
+ *  full row rank, even for points and lower-dimensional zonotopes. Every
+ *  positive answer is checked against the original equations and bounds.
+ *  Every negative answer is checked by a strict rational separating
+ *  functional. Solver failure or absent evidence is inconclusive.
+ */
+ValidatedKleenean generator_feasible(const Matrix<Rational>& original,
+                                      const Vector<Rational>& rhs) {
+    using Q = Rational;
+    const SizeType m = original.row_size();
+    const SizeType n = original.column_size();
+    const Q zero(0), one(1);
+    ARIADNE_PRECONDITION(rhs.size() == m);
+    if (n == 0u) {
+        for (SizeType i = 0u; i != m; ++i) {
+            if (rhs[i] != zero) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Axis separation is an exact and cheap certificate, also useful
+    // when the original matrix has zero or dependent rows.
+    for (SizeType i = 0u; i != m; ++i) {
+        Q radius(0);
+        for (SizeType j = 0u; j != n; ++j) {
+            radius += abs(original[i][j]);
+        }
+        if (abs(rhs[i]) > radius) {
+            return false;
+        }
+    }
+
+    const SizeType total = generator_count(n, generator_count(m, m));
+    Matrix<Q> A = generator_matrix(m, total);
+    Matrix<Q> inverse_basis = generator_matrix(m, m);
+    Vector<Q> lower(total, zero), upper(total, zero), cost(total, zero);
+    Array<Slackness> types(total);
+    Array<SizeType> permutation(total);
+    for (SizeType j = 0u; j != total; ++j) {
+        types[j] = Slackness::LOWER;
+    }
+    for (SizeType j = 0u; j != n; ++j) {
+        lower[j] = -one;
+        upper[j] = one;
+    }
+    for (SizeType i = 0u; i != m; ++i) {
+        Q residual = rhs[i];
+        Q radius = abs(rhs[i]) + one;
+        for (SizeType j = 0u; j != n; ++j) {
+            A[i][j] = original[i][j];
+            residual += original[i][j];
+            radius += abs(original[i][j]);
+        }
+        const SizeType positive = n + i;
+        const SizeType negative = n + m + i;
+        A[i][positive] = one;
+        A[i][negative] = -one;
+        upper[positive] = radius;
+        upper[negative] = radius;
+        cost[positive] = one;
+        cost[negative] = one;
+        const bool positive_basis = residual >= zero;
+        const SizeType basic = positive_basis ? positive : negative;
+        permutation[i] = basic;
+        types[basic] = Slackness::BASIS;
+        inverse_basis[i][i] = positive_basis ? one : -one;
+    }
+    SizeType next = m;
+    for (SizeType j = 0u; j != total; ++j) {
+        if (types[j] != Slackness::BASIS) {
+            permutation[next++] = j;
+        }
+    }
+
+    try {
+        const RationalLinearSimplexSolver solver;
+        const Vector<Q> candidate = solver.hotstarted_minimise(
+            cost, lower, upper, A, rhs, types, permutation, inverse_basis);
+
+        // Do not infer membership merely from an optimizer's status.
+        Vector<Q> coefficients(n, zero);
+        bool in_bounds = true;
+        for (SizeType j = 0u; j != n; ++j) {
+            coefficients[j] = candidate[j];
+            if (!is_finite(coefficients[j]) || abs(coefficients[j]) > one) {
+                in_bounds = false;
+            }
+        }
+        if (in_bounds) {
+            const Vector<Q> image(original * coefficients);
+            bool equal = true;
+            for (SizeType i = 0u; i != m; ++i) {
+                if (image[i] != rhs[i]) {
+                    equal = false;
+                }
+            }
+            if (equal) {
+                return true;
+            }
+        }
+
+        // Candidate dual: y = B^T*c_B, with B the inverse basis matrix.
+        // Its feasibility or optimality is irrelevant to the final proof.
+        Vector<Q> basic_cost(m, zero);
+        for (SizeType i = 0u; i != m; ++i) {
+            if (permutation[i] >= total) {
+                return indeterminate;
+            }
+            basic_cost[i] = cost[permutation[i]];
+        }
+        const Vector<Q> y(transpose(inverse_basis) * basic_cost);
+        for (SizeType i = 0u; i != m; ++i) {
+            if (!is_finite(y[i])) {
+                return indeterminate;
+            }
+        }
+        const Vector<Q> dual(transpose(original) * y);
+        Q support(0);
+        for (SizeType j = 0u; j != n; ++j) {
+            support += abs(dual[j]);
+        }
+        if (abs(dot(y, rhs)) > support) {
+            return false;
+        }
+    } catch (const std::exception&) {
+        return indeterminate;
+    }
+    return indeterminate;
+}
+
+/** @brief Append explicit generator columns and nonzero axis radii. */
+SizeType append_generators(Matrix<Rational>& result, SizeType first,
+                            const RationalZonotopeData& data) {
+    for (SizeType j = 0u; j != data.number_of_generators(); ++j) {
+        for (SizeType i = 0u; i != data.dimension(); ++i) {
+            result[i][first] = data.generators()[i][j];
+        }
+        ++first;
+    }
+    for (SizeType i = 0u; i != data.dimension(); ++i) {
+        if (data.error()[i] != Rational(0)) {
+            result[i][first++] = data.error()[i];
+        }
+    }
+    return first;
+}
+
+/** @brief Count explicit and nonzero independent axis generators. */
+SizeType total_generators(const RationalZonotopeData& data) {
+    SizeType axes = 0u;
+    for (SizeType i = 0u; i != data.dimension(); ++i) {
+        if (data.error()[i] != Rational(0)) {
+            ++axes;
+        }
+    }
+    return generator_count(data.number_of_generators(), axes);
 }
 
 } // namespace
@@ -153,6 +318,27 @@ RationalZonotopeData RationalZonotopeData::minkowski_sum(const RationalZonotopeD
     }
     return RationalZonotopeData(Vector<Raw>(_centre + other._centre), generators,
                                  Vector<Raw>(_error + other._error));
+}
+
+ValidatedKleenean RationalZonotopeData::contains(const Vector<Raw>& point) const {
+    ARIADNE_PRECONDITION(point.size() == dimension());
+    for (SizeType i = 0u; i != dimension(); ++i) {
+        ARIADNE_PRECONDITION(is_finite(point[i]));
+    }
+    Matrix<Raw> generators = generator_matrix(dimension(), total_generators(*this));
+    append_generators(generators, 0u, *this);
+    return generator_feasible(generators, Vector<Raw>(point - _centre));
+}
+
+ValidatedKleenean RationalZonotopeData::intersects(const RationalZonotopeData& other) const {
+    ARIADNE_PRECONDITION(dimension() == other.dimension());
+    Matrix<Raw> generators = generator_matrix(
+        dimension(), generator_count(total_generators(*this), total_generators(other)));
+    const SizeType next = append_generators(generators, 0u, *this);
+    // Each coefficient ranges over a symmetric interval; changing the sign
+    // of the other set's columns is unnecessary.
+    append_generators(generators, next, other);
+    return generator_feasible(generators, Vector<Raw>(other._centre - _centre));
 }
 
 } // namespace Detail

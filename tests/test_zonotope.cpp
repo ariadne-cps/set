@@ -129,6 +129,65 @@ class TestZonotope : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_EQUAL(wrapped.dimension(), 2u);
     }
 
+    /** @brief Check membership and disjointness with overlapping coordinate boxes. */
+    template<class X>
+    Void check_feasibility(const Zonotope<X>& diagonal, const typename Zonotope<X>::Raw& zero,
+                           const typename Zonotope<X>::Raw& one) {
+        using F = typename Zonotope<X>::Raw;
+        const Vector<F> origin(2u, zero);
+        Vector<F> endpoint(2u, one);
+        ARIADNE_TESTING_PROVE(definitely(diagonal.contains(origin)));
+        ARIADNE_TESTING_PROVE(definitely(diagonal.contains(endpoint)));
+        endpoint[1u] = -one;
+        ARIADNE_TESTING_PROVE(definitely(not diagonal.contains(endpoint)));
+
+        Vector<F> offset(2u, zero);
+        offset[1u] = one;
+        const auto parallel = translate(diagonal, offset);
+        ARIADNE_TESTING_PROVE(definitely(not diagonal.intersects(parallel)));
+        ARIADNE_TESTING_PROVE(definitely(diagonal.intersects(diagonal)));
+        Matrix<F> no_generators(2u, 0u, zero);
+        const Zonotope<X> singleton(origin, no_generators);
+        ARIADNE_TESTING_PROVE(definitely(singleton.contains(origin)));
+        ARIADNE_TESTING_PROVE(definitely(not singleton.contains(endpoint)));
+        ARIADNE_TESTING_PROVE(definitely(diagonal.intersects(singleton)));
+
+        const ExactBoxType away({
+            FloatDPExactInterval(FloatDP(1u, dp), FloatDP(1u, dp)),
+            FloatDPExactInterval(FloatDP(-1, dp), FloatDP(-1, dp))});
+        ARIADNE_TESTING_PROVE(definitely(diagonal.separated(away)));
+        const ExactBoxType touching({
+            FloatDPExactInterval(FloatDP(1u, dp), FloatDP(2u, dp)),
+            FloatDPExactInterval(FloatDP(1u, dp), FloatDP(2u, dp))});
+        ARIADNE_TESTING_PROVE(definitely(diagonal.intersects(touching)));
+        ARIADNE_TESTING_PROVE(!definitely(diagonal.separated(touching)));
+    }
+
+    /** @brief Use the same exact certificate kernel for all three stored scalar types. */
+    Void test_feasibility() {
+        check_feasibility(RationalZonotope(Vector<Rational>(2u, Rational(0)),
+                          Matrix<Rational>(2u, 1u, Rational(1))), Rational(0), Rational(1));
+        const FloatDP dz(0u, dp), du(1u, dp);
+        check_feasibility(FloatDPValidatedZonotope(Vector<FloatDP>(2u, dz),
+                          Matrix<FloatDP>(2u, 1u, du)), dz, du);
+        const MultiplePrecision precision(80u);
+        const FloatMP mz(0u, precision), mu(1u, precision);
+        check_feasibility(FloatMPValidatedZonotope(Vector<FloatMP>(2u, mz),
+                          Matrix<FloatMP>(2u, 1u, mu)), mz, mu);
+
+        // Non-dyadic centre and axis residuals, plus a disjoint point
+        // strictly inside the coordinate enclosure of a correlated set.
+        const Rational third = Rational(1) / Rational(3);
+        Vector<Rational> centre(2u, third), error(2u, Rational(0));
+        error[0u] = third;
+        const RationalZonotope strip(centre, Matrix<Rational>(2u, 1u, Rational(1)), error);
+        Vector<Rational> point(centre);
+        point[0u] += third;
+        ARIADNE_TESTING_PROVE(definitely(strip.contains(point)));
+        point[0u] += third;
+        ARIADNE_TESTING_PROVE(definitely(not strip.contains(point)));
+    }
+
     /** @brief Qualify both native validated precisions. */
     Void test_validated() {
         check_validated(dp);
@@ -140,5 +199,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_zonotope");
     ARIADNE_TESTING_ADD_TEST(TestZonotope, test_rational);
     ARIADNE_TESTING_ADD_TEST(TestZonotope, test_validated);
+    ARIADNE_TESTING_ADD_TEST(TestZonotope, test_feasibility);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }

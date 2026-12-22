@@ -105,6 +105,11 @@ class RationalZonotopeData {
     /** @brief Exact Minkowski sum, concatenating independent generators. */
     RationalZonotopeData minkowski_sum(const RationalZonotopeData& other) const;
 
+    /** @brief Certified membership of an exact point; may be inconclusive. */
+    ValidatedKleenean contains(const Vector<Raw>& point) const;
+    /** @brief Certified intersection with another exact generator representation. */
+    ValidatedKleenean intersects(const RationalZonotopeData& other) const;
+
   private:
     Vector<Raw> _centre;
     Matrix<Raw> _generators;
@@ -208,10 +213,55 @@ class Zonotope : public ValidatedEuclideanCompactSetInterface {
         return widen(bounding_box()).inside(box);
     }
 
-    /** @brief Certify separation via coordinate enclosure; inconclusive is not overlap. */
+    /** @brief Certified membership in the represented closed zonotope.
+     *  Float data are interpreted exactly as stored, not as the unknown set
+     *  that a preceding validated operation might have enclosed.
+     */
+    ValidatedKleenean contains(const Vector<Raw>& point) const {
+        ARIADNE_PRECONDITION(point.size() == dimension());
+        return exact_data().contains(Vector<Rational>(point));
+    }
+
+    /** @brief Certified intersection of two represented closed zonotopes. */
+    ValidatedKleenean intersects(const Zonotope& other) const {
+        ARIADNE_PRECONDITION(other.dimension() == dimension());
+        return exact_data().intersects(other.exact_data());
+    }
+
+    /** @brief Certified intersection with a finite closed exact box. */
+    ValidatedKleenean intersects(const ExactBoxType& box) const {
+        ARIADNE_PRECONDITION(box.dimension() == dimension());
+        RationalBox rational_box(dimension(), RationalInterval(Rational(0), Rational(0)));
+        for (SizeType i = 0u; i != dimension(); ++i) {
+            const auto& lo = box[i].lower_bound();
+            const auto& hi = box[i].upper_bound();
+            ARIADNE_PRECONDITION(is_finite(lo) && is_finite(hi));
+            if (lo > hi) {
+                return false;
+            }
+            rational_box[i] = RationalInterval(Rational(lo), Rational(hi));
+        }
+        return exact_data().intersects(Detail::RationalZonotopeData::from_box(rational_box));
+    }
+
+    /** @brief Certify separation using the box or a certified feasibility query. */
     ValidatedLowerKleenean separated(const ExactBoxType& box) const override {
         ARIADNE_PRECONDITION(box.dimension() == dimension());
-        return widen(bounding_box()).separated(box);
+        // Retain the inexpensive coordinate certificate and allow unbounded
+        // boxes to use that path. Native MP/rational data need not fit in DP.
+        try {
+            if (definitely(widen(bounding_box()).separated(box))) {
+                return true;
+            }
+        } catch (const std::overflow_error&) {
+            // The exact generator query below does not require DP conversion.
+        }
+        for (SizeType i = 0u; i != dimension(); ++i) {
+            if (!is_finite(box[i].lower_bound()) || !is_finite(box[i].upper_bound())) {
+                return false;
+            }
+        }
+        return definitely(not intersects(box));
     }
 
     /** @brief Copy the explicit generator data. */
@@ -251,6 +301,16 @@ class Zonotope : public ValidatedEuclideanCompactSetInterface {
     }
 
   private:
+    /** @brief Interpret stored point data as exact rationals, without enclosure loss. */
+    Detail::RationalZonotopeData exact_data() const {
+        if constexpr (exact) {
+            return _data;
+        } else {
+            return Detail::RationalZonotopeData(
+                Vector<Rational>(centre()), Matrix<Rational>(generators()), Vector<Rational>(error()));
+        }
+    }
+
     Backend _data;
 };
 

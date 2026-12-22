@@ -20,7 +20,15 @@ Each explicit column has one independent scalar coefficient. The coordinate radi
 
 ## Geometric contract
 
-Implement ValidatedEuclideanCompactSetInterface for interoperability, with conservative coordinate enclosure certificates for inside and separated. Native exact/MP bounding boxes remain available even where DP conversion is impossible. No claim that a failed separation proves overlap. General membership and disjointness of two zonotopes require sound feasibility evidence; use existing linear programming and certificates in a later increment. No unsupported LocatedSet contract.
+Implement ValidatedEuclideanCompactSetInterface for interoperability, with conservative coordinate enclosure certificates for inside and separated. Native exact/MP bounding boxes remain available even where DP conversion is impossible. No claim that a failed separation proves overlap. General membership and disjointness use the exact generator feasibility kernel described below, returning inconclusive when no certificate is obtained. No unsupported LocatedSet contract.
+
+### Certified feasibility
+
+For membership solve G*xi + diag(e)*eta = p-c with coefficients in [-1,1]. For intersection of two zonotopes, concatenate the two sets of generator columns and use the centre difference as right-hand side; signs of the second columns are immaterial because coefficients range symmetrically. A finite closed box is a special zonotope. Use exact Rational data for all three public representations: FloatDP and FloatMP stored coefficients are exact dyadics, including their certified error radii. No conversion via double or rounding of MP values.
+
+The pinned RationalLinearSimplexSolver is a candidate producer only. The phase-I problem adds positive/negative residual variables with finite bounds chosen to contain all possible residuals, starts with a signed identity basis and minimizes the sum of residuals. This handles rank-deficient original generator matrices without adding fake uncertainty to the represented set. Verify a positive result using the original equalities and coefficient bounds, exactly. Verify a negative result using a candidate dual direction y and the strict inequality |y^T b| > sum_j |y^T G_j|, exactly. No assumption of dual optimality or solver status enters either proof. Failure or no certificate means indeterminate; not a false result. The represented enclosure is tested, not any unknown source that a prior validated operation enclosed.
+
+Membership is on the closed set including boundary, unlike the strict inside predicate. Box separation keeps the existing coordinate certificate fast path; finite boxes can additionally use the feasibility test. Unbounded boxes retain the coordinate-only path. Exact rational LP may be costly for large/high-precision inputs; approximate candidate production with exact verification can be investigated later.
 
 ## Legacy migration
 
@@ -40,3 +48,10 @@ The previous header and 791-line source were not registered in the library and c
 - Based on qualified [535baad](https://github.com/ariadne-cps/set/commit/535baad3fa3c9d972c19b4567b7d12036fbec396). Introduced RationalZonotope, FloatDPValidatedZonotope and FloatMPValidatedZonotope, registered src/zonotope.cpp in SET_SRC and test_zonotope in UNIT_TESTS, added umbrella header and same-arithmetic SupportFunctionSet adapters.
 - Rational backend uses exact matrix/vector operations, validated backends delegate to existing Geometry. Added analytic tests of non-dyadic support, shared generator cancellation, exact residual promotion, sum, translation and affine maps, interval images, validated reduction, box construction, invalid dimensions/radii and polymorphic handle compatibility.
 - Source-reviewed only; CI of this increment pending. Membership, non-axis separation, rational reduction, Python/tutorials and benchmarks not yet implemented. No integrators or evolvers, no changes to Geometry or gitlinks.
+
+### 2026-12-22 — qualify restored zonotope; certified feasibility
+
+- Baseline [7cc5aae](https://github.com/ariadne-cps/set/commit/7cc5aaea183555b10935ab82580a8e7936db67f9) passed [Ubuntu](https://github.com/ariadne-cps/set/actions/runs/51090923446), [macOS](https://github.com/ariadne-cps/set/actions/runs/51090923823), [Windows](https://github.com/ariadne-cps/set/actions/runs/51090923357), [Sanitizers](https://github.com/ariadne-cps/set/actions/runs/51090923658) and [Coverage](https://github.com/ariadne-cps/set/actions/runs/51090923403).
+- Add contains(point), intersects(zonotope), intersects(finite closed box), and strengthen separated(box) using one exact generator feasibility path for Rational, DP and MP. Reuse the pinned RationalLinearSimplexSolver; independently certify both possible conclusive outcomes. No LP implementation or validated generator kernel is duplicated. Handle rank deficiency by signed artificial residual columns only in the candidate optimization.
+- Tests cover correlated rank-deficient line segments, endpoints, parallel disjoint segments with overlapping coordinate boxes, singleton, touching/degenerate boxes, rational non-dyadic centre and nonzero residual. Preserve all prior assertions.
+- Source-reviewed only; this increment awaits CI. Rational reduction still needs a lower-layer shared policy review; Python, tutorials, benchmarks and broader support-set predicates remain open. No changes outside Set.
