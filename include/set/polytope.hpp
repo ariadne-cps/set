@@ -111,6 +111,21 @@ Polytope certified_support_polygon_2d(
     const std::array<double, 4>& bounds,
     const std::vector<CertifiedSupportHalfplane2d>& halfplanes);
 
+/** @brief Exact rational halfplane nx*x+ny*y<=upper. */
+struct RationalSupportHalfplane2d {
+    Rational nx;
+    Rational ny;
+    Rational upper;
+};
+
+/** @brief Intersect a finite rational box and rational halfplanes exactly.
+ *  Bounds are ordered as xmin,xmax,ymin,ymax. The caller must certify
+ *  every enclosing bound and cut. No conversion to binary64 is performed.
+ */
+Polytope certified_rational_support_polygon_2d(
+    const std::array<Rational, 4>& bounds,
+    const std::vector<RationalSupportHalfplane2d>& halfplanes);
+
 /** @brief Convex hull of two vertex-represented polytopes of the same ambient dimension. */
 Polytope convex_hull(const Polytope& p1, const Polytope& p2);
 

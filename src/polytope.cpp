@@ -192,27 +192,52 @@ RationalPoint mean_of_generators(const Polytope& p) {
 Polytope certified_support_polygon_2d(
     const std::array<double, 4>& bounds,
     const std::vector<CertifiedSupportHalfplane2d>& halfplanes) {
-    using Vertex = std::pair<Rational, Rational>;
     const auto exact = [](double value) -> Rational {
         if (!std::isfinite(value)) {
             throw std::invalid_argument("Support polygon requires finite binary64 coefficients");
         }
         return Rational(ExactDouble(value));
     };
+    const std::array<Rational, 4> exact_bounds = {
+        exact(bounds[0]), exact(bounds[1]), exact(bounds[2]), exact(bounds[3])
+    };
+    std::vector<RationalSupportHalfplane2d> cuts;
+    cuts.reserve(halfplanes.size());
+    for (const auto& plane: halfplanes) {
+        cuts.push_back({exact(plane.nx), exact(plane.ny), exact(plane.upper)});
+    }
+    return certified_rational_support_polygon_2d(exact_bounds, cuts);
+}
+
+Polytope certified_rational_support_polygon_2d(
+    const std::array<Rational, 4>& bounds,
+    const std::vector<RationalSupportHalfplane2d>& halfplanes) {
+    using Vertex = std::pair<Rational, Rational>;
+    for (const auto& bound: bounds) {
+        if (!is_finite(bound)) {
+            throw std::invalid_argument("Support polygon requires finite rational bounds");
+        }
+    }
     if (bounds[0] > bounds[1] || bounds[2] > bounds[3]) {
         throw std::invalid_argument("Support polygon initial box is reversed");
     }
+    // Validate all coefficients even if an earlier cut makes the polygon empty.
+    for (const auto& plane: halfplanes) {
+        if (!is_finite(plane.nx) || !is_finite(plane.ny) || !is_finite(plane.upper)) {
+            throw std::invalid_argument("Support polygon requires finite rational coefficients");
+        }
+    }
     std::vector<Vertex> clipped = {
-        {exact(bounds[0]), exact(bounds[2])},
-        {exact(bounds[1]), exact(bounds[2])},
-        {exact(bounds[1]), exact(bounds[3])},
-        {exact(bounds[0]), exact(bounds[3])}
+        {bounds[0], bounds[2]},
+        {bounds[1], bounds[2]},
+        {bounds[1], bounds[3]},
+        {bounds[0], bounds[3]}
     };
     const Rational zero(0);
     for (const auto& plane: halfplanes) {
-        const Rational a = exact(plane.nx);
-        const Rational b = exact(plane.ny);
-        const Rational c = exact(plane.upper);
+        const Rational& a = plane.nx;
+        const Rational& b = plane.ny;
+        const Rational& c = plane.upper;
         const auto distance = [&](const Vertex& point) {
             return a * point.first + b * point.second - c;
         };

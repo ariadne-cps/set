@@ -370,6 +370,81 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     /** @brief Return native coordinate bounds without conversion to double precision. */
     NativeBox native_bounding_box() const { return _box; }
 
+    /** @brief Materialize a finite outer polygon of a two-coordinate projection.
+     *
+     *  Directions are two-dimensional point vectors in the native arithmetic.
+     *  The cached native coordinate enclosure initializes exact rational
+     *  clipping. Each finite upper support is a certified cut. A query
+     *  overflowing numerically is omitted, never replaced by an unsafe cut.
+     *  All arguments are validated, even for an empty source.
+     *  The returned polygon itself is exact; it is generally only an outer
+     *  approximation of the source projection, including for Rational.
+     */
+    Polytope outer_project2d(SizeType xind, SizeType yind,
+                             const std::vector<Vector<Raw>>& directions) const {
+        ARIADNE_PRECONDITION(xind < dimension() && yind < dimension() && xind != yind);
+        for (const auto& d: directions) {
+            ARIADNE_PRECONDITION(d.size() == 2u);
+            Arithmetic::check_point(d.zero_element(), _zero);
+            Arithmetic::check_point(d[0u], _zero);
+            Arithmetic::check_point(d[1u], _zero);
+        }
+        if (empty()) {
+            return Polytope(2u);
+        }
+        const std::array<Rational, 4> bounds = {
+            Rational(Arithmetic::lower(_box[xind])), Rational(Arithmetic::upper(_box[xind])),
+            Rational(Arithmetic::lower(_box[yind])), Rational(Arithmetic::upper(_box[yind]))
+        };
+        std::vector<RationalSupportHalfplane2d> cuts;
+        cuts.reserve(directions.size());
+        Vector<Raw> direction(dimension(), _zero);
+        for (const auto& d: directions) {
+            direction[xind] = d[0u];
+            direction[yind] = d[1u];
+            if (d[0u] == _zero && d[1u] == _zero) {
+                continue;
+            }
+            try {
+                cuts.push_back({Rational(d[0u]), Rational(d[1u]), Rational(evaluate(direction))});
+            } catch (const std::overflow_error&) {
+                // A failed directional bound leaves the other enclosure cuts valid.
+            }
+        }
+        return certified_rational_support_polygon_2d(bounds, cuts);
+    }
+
+    /** @brief Replace the lazy history by its native coordinate enclosure.
+     *  This is an explicit outer approximation, not an exact set identity.
+     *  A nonempty enclosure may replace a source with unknown emptiness.
+     *  No reference to the original evaluator is retained.
+     */
+    SupportFunctionSet outer_box_approximation() const {
+        if (empty()) {
+            return *this;
+        }
+        RationalBox box(dimension(), RationalInterval(Rational(0), Rational(0)));
+        for (SizeType i = 0u; i != dimension(); ++i) {
+            box[i] = RationalInterval(Rational(Arithmetic::lower(_box[i])),
+                                      Rational(Arithmetic::upper(_box[i])));
+        }
+        return from_rational_enclosure(SupportFunctionSet<Rational>(box));
+    }
+
+    /** @brief Replace a 2D lazy history by its certified outer polygon.
+     *  The returned handle evaluates the polygon itself, not the original
+     *  source or a finite table of unrelated directional upper bounds.
+     */
+    SupportFunctionSet outer_approximation_2d(
+        const std::vector<Vector<Raw>>& directions) const {
+        ARIADNE_PRECONDITION(dimension() == 2u);
+        const Polytope polygon = outer_project2d(0u, 1u, directions);
+        if (polygon.empty()) {
+            return SupportFunctionSet(dimension(), _zero, Evaluator{});
+        }
+        return from_rational_enclosure(SupportFunctionSet<Rational>(polygon));
+    }
+
     /** @brief Convert coordinate bounds outward to the existing DP geometry contract.
      *  Throws if no finite DP enclosure exists; native queries remain available.
      */
@@ -522,6 +597,15 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     std::shared_ptr<const Evaluator> _evaluate;
     NativeBox _box;
     bool _known_nonempty = true;
+
+    /** @brief Adapt a newly materialized rational enclosure, without the source history. */
+    SupportFunctionSet from_rational_enclosure(const SupportFunctionSet<Rational>& enclosure) const {
+        if constexpr (Arithmetic::exact) {
+            return enclosure;
+        } else {
+            return SupportFunctionSet(enclosure, _zero.precision());
+        }
+    }
 
     /** @brief Validate a rational polytope before its evaluator is called. */
     static Raw checked_polytope(const Polytope& leaf) requires (Arithmetic::exact) {

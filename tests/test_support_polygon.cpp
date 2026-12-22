@@ -150,6 +150,22 @@ class TestSupportPolygon : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(includes(segment, Rational(0), Rational(1)));
     }
 
+    Void test_rational_coefficients() {
+        const Rational third = Rational(1) / Rational(3);
+        const Rational zero(0), one(1);
+        const auto polygon = certified_rational_support_polygon_2d(
+            {-one, one, -one, one},
+            {{one, one, third}, {-one, -one, -third}});
+        ARIADNE_TESTING_EXPECT_EQUAL(polygon.number_of_vertices(), 2u);
+        for (const auto& vertex: polygon.vertices()) {
+            ARIADNE_TESTING_PROVE(vertex[0u] + vertex[1u] == third);
+        }
+        ARIADNE_TESTING_PROVE(includes(polygon, third, zero));
+        ARIADNE_TESTING_PROVE(!includes(polygon, zero, zero));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(certified_rational_support_polygon_2d(
+            {-one, one, -one, one}, {{Rational::inf(), zero, one}}));
+    }
+
     Void test_invalid_inputs_and_zero_cuts() {
         const std::vector<CertifiedSupportHalfplane2d> none;
         const auto box = certified_support_polygon_2d({-2.0, 2.0, -3.0, 3.0}, none);
@@ -170,5 +186,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_exact_clipping_and_inclusion);
     ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_degenerate_intersections);
     ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_invalid_inputs_and_zero_cuts);
+    ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_rational_coefficients);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }

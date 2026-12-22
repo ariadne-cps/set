@@ -426,6 +426,90 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         check_affine_adapter(MultiplePrecision(80u));
     }
 
+    /** @brief Materialization preserves correlated degenerate geometry and bounds cost. */
+    template<class S>
+    Void check_materialization(const S& line, const typename S::Raw& zero,
+                               const typename S::Raw& one) {
+        using F = typename S::Raw;
+        Vector<F> d(2u, one);
+        d[1u] = -one;
+        const Vector<F> opposite(-d);
+        const std::vector<Vector<F>> directions{d, opposite};
+        const auto polygon = line.outer_project2d(0u, 1u, directions);
+        ARIADNE_TESTING_EXPECT_EQUAL(polygon.number_of_vertices(), 2u);
+        for (const auto& vertex: polygon.vertices()) {
+            ARIADNE_TESTING_PROVE(vertex[0u] == vertex[1u]);
+        }
+        const auto box = line.outer_box_approximation();
+        const auto reduced = line.outer_approximation_2d(directions);
+        const auto support = [](const S& s, const Vector<F>& v) -> Rational {
+            if constexpr (std::is_same_v<typename S::Bounds, Rational>) {
+                return s.support(v);
+            } else {
+                return Rational(s.support_upper_bound(v).raw());
+            }
+        };
+        ARIADNE_TESTING_PROVE(support(reduced, d) == Rational(0));
+        ARIADNE_TESTING_PROVE(support(box, d) == Rational(2));
+        ARIADNE_TESTING_PROVE(support(reduced, Vector<F>(2u, one)) == Rational(2));
+        ARIADNE_TESTING_PROVE(support(reduced, opposite) == Rational(0));
+        ARIADNE_TESTING_EXPECT_EQUAL(line.outer_project2d(0u, 1u, {}).number_of_vertices(), 4u);
+        ARIADNE_TESTING_EXPECT_EXCEPTION(line.outer_project2d(0u, 0u, directions));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(line.outer_project2d(0u, 2u, directions));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(line.outer_project2d(0u, 1u, {Vector<F>(1u, one)}));
+
+        // Repeated sums can be detached at an explicit outer-approximation boundary.
+        auto chain = line;
+        for (SizeType i = 0u; i != 12u; ++i) {
+            chain = minkowski_sum(chain, line).outer_approximation_2d(directions);
+        }
+        ARIADNE_TESTING_PROVE(support(chain, d) == Rational(0));
+        ARIADNE_TESTING_PROVE(support(chain, Vector<F>(2u, one)) == Rational(26));
+
+        Matrix<F> map(3u, 2u, zero);
+        map[0u][0u] = one;
+        map[1u][1u] = one;
+        map[2u][0u] = one;
+        const auto image = linear_image(map, line);
+        const auto projection = image.outer_project2d(2u, 0u, directions);
+        ARIADNE_TESTING_EXPECT_EQUAL(projection.number_of_vertices(), 2u);
+        ARIADNE_TESTING_EXPECT_EXCEPTION(image.outer_approximation_2d(directions));
+    }
+
+    /** @brief Exact and native validated materialization, including sub-DP precision. */
+    Void test_materialization() {
+        const RationalZonotope qline(Vector<Rational>(2u, Rational(0)),
+                                    Matrix<Rational>(2u, 1u, Rational(1)));
+        check_materialization(RationalSupportFunctionSet(qline), Rational(0), Rational(1));
+        const FloatDP dz(0u, dp), du(1u, dp);
+        const FloatDPValidatedZonotope dline(Vector<FloatDP>(2u, dz), Matrix<FloatDP>(2u, 1u, du));
+        check_materialization(DPSet(dline), dz, du);
+        const MultiplePrecision precision(128u);
+        const FloatMP mz(0u, precision), mu(1u, precision);
+        const FloatMPValidatedZonotope mline(Vector<FloatMP>(2u, mz), Matrix<FloatMP>(2u, 1u, mu));
+        using M = FloatMPValidatedSupportFunctionSet;
+        check_materialization(M(mline), mz, mu);
+
+        Rational tiny(1);
+        for (SizeType i = 0u; i != 80u; ++i) {
+            tiny /= Rational(2);
+        }
+        const Rational shift = Rational(1) + tiny;
+        const RationalSupportFunctionSet point(RationalBox({
+            RationalInterval(shift, shift), RationalInterval(tiny, tiny)}));
+        const M mp(point, precision);
+        const auto polygon = mp.outer_project2d(0u, 1u, {});
+        ARIADNE_TESTING_EXPECT_EQUAL(polygon.number_of_vertices(), 1u);
+        ARIADNE_TESTING_PROVE(polygon.vertex(0u)[0u] == shift);
+        ARIADNE_TESTING_PROVE(polygon.vertex(0u)[1u] == tiny);
+
+        const auto empty = M::empty_set(2u, precision);
+        ARIADNE_TESTING_PROVE(empty.outer_project2d(0u, 1u, {}).empty());
+        ARIADNE_TESTING_PROVE(empty.outer_box_approximation().empty());
+        ARIADNE_TESTING_PROVE(empty.outer_approximation_2d({}).empty());
+        ARIADNE_TESTING_EXPECT_EXCEPTION(empty.outer_project2d(0u, 0u, {}));
+    }
+
     /** @brief Run the same certified arithmetic contract at both precisions. */
     Void test_validated_precisions() {
         check_validated_against_exact(dp);
@@ -446,5 +530,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_validated_precisions);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_empty_sets);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_affine_adapter);
+    ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_materialization);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }
