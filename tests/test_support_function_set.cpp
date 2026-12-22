@@ -510,6 +510,98 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_EXCEPTION(empty.outer_project2d(0u, 0u, {}));
     }
 
+    /** @brief Exercise shared operands, no-op identities and explicit traversal budgets. */
+    template<class S>
+    Void check_complexity(const S& line, const typename S::Raw& zero,
+                          const typename S::Raw& one) {
+        using F = typename S::Raw;
+        const Vector<F> direction(2u, one);
+        Vector<F> difference(direction);
+        difference[1u] = -one;
+        const std::vector<Vector<F>> cuts{difference, Vector<F>(-difference)};
+        const auto support = [](const S& s, const Vector<F>& v) -> Rational {
+            if constexpr (std::is_same_v<typename S::Bounds, Rational>) {
+                return s.support(v);
+            } else {
+                return Rational(s.support_upper_bound(v).raw());
+            }
+        };
+        ARIADNE_TESTING_EXPECT_EQUAL(line.evaluation_complexity().depth, 1u);
+        ARIADNE_TESTING_EXPECT_EQUAL(line.evaluation_complexity().node_visits, 1u);
+
+        // A shared copy of the same leaf does not require duplicate queries.
+        const S copy = line;
+        const auto sum = minkowski_sum(line, copy);
+        ARIADNE_TESTING_EXPECT_EQUAL(sum.evaluation_complexity().depth, 2u);
+        ARIADNE_TESTING_EXPECT_EQUAL(sum.evaluation_complexity().node_visits, 2u);
+        ARIADNE_TESTING_PROVE(support(sum, direction) == Rational(4));
+        const auto hull = convex_hull(line, copy);
+        ARIADNE_TESTING_EXPECT_EQUAL(hull.evaluation_complexity().node_visits, 1u);
+
+        const auto shifted = translate(line, direction);
+        const auto combined = minkowski_sum(line, shifted);
+        ARIADNE_TESTING_EXPECT_EQUAL(combined.evaluation_complexity().depth, 3u);
+        ARIADNE_TESTING_EXPECT_EQUAL(combined.evaluation_complexity().node_visits, 4u);
+        ARIADNE_TESTING_PROVE(support(combined, direction) == Rational(6));
+        ARIADNE_TESTING_EXPECT_EQUAL(translate(combined, Vector<F>(2u, zero)).evaluation_complexity().node_visits, 4u);
+        Matrix<F> identity(2u, 2u, zero);
+        identity[0u][0u] = one;
+        identity[1u][1u] = one;
+        ARIADNE_TESTING_EXPECT_EQUAL(linear_image(identity, combined).evaluation_complexity().node_visits, 4u);
+
+        // Repeated self-sums have linear evaluator traversal, not 2^20 calls.
+        S chain = line;
+        Rational expected(2);
+        for (SizeType i = 0u; i != 20u; ++i) {
+            chain = minkowski_sum(chain, chain);
+            expected *= Rational(2);
+        }
+        ARIADNE_TESTING_EXPECT_EQUAL(chain.evaluation_complexity().depth, 21u);
+        ARIADNE_TESTING_EXPECT_EQUAL(chain.evaluation_complexity().node_visits, 21u);
+        ARIADNE_TESTING_PROVE(support(chain, direction) == expected);
+        ARIADNE_TESTING_PROVE(support(chain, difference) == Rational(0));
+
+        const auto unchanged = chain.outer_approximation_if_over_budget(21u, 21u, cuts);
+        ARIADNE_TESTING_EXPECT_EQUAL(unchanged.evaluation_complexity().node_visits, 21u);
+        const auto reduced = chain.outer_approximation_if_over_budget(2u, 2u, cuts);
+        ARIADNE_TESTING_PROVE(reduced.evaluation_complexity().depth <= 2u);
+        ARIADNE_TESTING_PROVE(reduced.evaluation_complexity().node_visits <= 2u);
+        ARIADNE_TESTING_PROVE(support(reduced, direction) == expected);
+        ARIADNE_TESTING_PROVE(support(reduced, difference) == Rational(0));
+        const auto boxed = chain.outer_approximation_if_over_budget(2u, 2u);
+        ARIADNE_TESTING_PROVE(boxed.evaluation_complexity().node_visits <= 2u);
+        ARIADNE_TESTING_PROVE(support(boxed, difference) == expected);
+        ARIADNE_TESTING_EXPECT_EXCEPTION(chain.outer_approximation_if_over_budget(0u, 2u));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(chain.outer_approximation_if_over_budget(
+            32u, 32u, {Vector<F>(1u, one)}));
+    }
+
+    /** @brief Complexity diagnostics have the same meaning for Rational, DP and MP. */
+    Void test_complexity_budget() {
+        const RationalZonotope qline(Vector<Rational>(2u, Rational(0)),
+                                    Matrix<Rational>(2u, 1u, Rational(1)));
+        const RationalSupportFunctionSet qset(qline);
+        check_complexity(qset, Rational(0), Rational(1));
+        const FloatDP dz(0u, dp), du(1u, dp);
+        const FloatDPValidatedZonotope dline(Vector<FloatDP>(2u, dz), Matrix<FloatDP>(2u, 1u, du));
+        check_complexity(DPSet(dline), dz, du);
+        const MultiplePrecision precision(80u);
+        const FloatMP mz(0u, precision), mu(1u, precision);
+        const FloatMPValidatedZonotope mline(Vector<FloatMP>(2u, mz), Matrix<FloatMP>(2u, 1u, mu));
+        using M = FloatMPValidatedSupportFunctionSet;
+        check_complexity(M(mline), mz, mu);
+
+        const auto rational_chain = minkowski_sum(qset, qset);
+        const M converted(rational_chain, precision);
+        ARIADNE_TESTING_EXPECT_EQUAL(converted.evaluation_complexity().depth, 3u);
+        ARIADNE_TESTING_EXPECT_EQUAL(converted.evaluation_complexity().node_visits, 3u);
+        ARIADNE_TESTING_EXPECT_EQUAL(M::empty_set(2u, precision).evaluation_complexity().node_visits, 0u);
+        const auto limit = std::numeric_limits<SizeType>::max();
+        const auto saturated = Detail::support_composite_complexity({limit, limit}, {1u, 1u});
+        ARIADNE_TESTING_EXPECT_EQUAL(saturated.depth, limit);
+        ARIADNE_TESTING_EXPECT_EQUAL(saturated.node_visits, limit);
+    }
+
     /** @brief Run the same certified arithmetic contract at both precisions. */
     Void test_validated_precisions() {
         check_validated_against_exact(dp);
@@ -531,5 +623,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_empty_sets);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_affine_adapter);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_materialization);
+    ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_complexity_budget);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }

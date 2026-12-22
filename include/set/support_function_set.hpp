@@ -30,6 +30,7 @@
 #define ARIADNE_SUPPORT_FUNCTION_SET_HPP
 
 #include <functional>
+#include <limits>
 #include <memory>
 #include <ostream>
 #include <stdexcept>
@@ -44,7 +45,30 @@
 
 namespace Ariadne {
 
+/** @brief Upper estimates for recursive evaluator traversal per directional query.
+ *  Depth and visits count evaluator invocations, including exact-to-validated
+ *  conversion. An empty set has zero of both. Counts saturate at SizeType max.
+ *  They do not measure storage bytes, arithmetic bit complexity or LP work.
+ */
+struct SupportEvaluationComplexity {
+    SizeType depth;
+    SizeType node_visits;
+};
+
 namespace Detail {
+
+/** @brief Saturating addition for evaluator traversal estimates. */
+inline SizeType support_complexity_add(SizeType a, SizeType b) {
+    const SizeType limit = std::numeric_limits<SizeType>::max();
+    return b > limit - a ? limit : a + b;
+}
+
+/** @brief Add one evaluator above one or two child evaluations. */
+inline SupportEvaluationComplexity support_composite_complexity(
+    SupportEvaluationComplexity a, SupportEvaluationComplexity b = {0u, 0u}) {
+    return {support_complexity_add(1u, a.depth > b.depth ? a.depth : b.depth),
+            support_complexity_add(1u, support_complexity_add(a.node_visits, b.node_visits))};
+}
 
 /** @brief Exact support of a finite rational box in a rational direction. */
 inline Rational rational_box_support(const RationalBox& box, const Vector<Rational>& direction) {
@@ -367,6 +391,38 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         return Upper(evaluate(direction));
     }
 
+    /** @brief Upper estimate of nested evaluator calls, excluding the cost inside leaves. */
+    SupportEvaluationComplexity evaluation_complexity() const {
+        return empty() ? SupportEvaluationComplexity{0u, 0u} : _complexity;
+    }
+
+    /** @brief Apply an explicit traversal budget, optionally retaining 2D correlations.
+     *  Return this set unchanged while both estimates fit. Otherwise materialize
+     *  an outer enclosure using the existing box or 2D polygon mechanism.
+     *  Nonempty directions select the polygon policy and require dimension two.
+     *  Validated materialized leaves need two evaluator levels (the native
+     *  conversion and exact rational leaf); rational leaves need one.
+     *  The budget limits the returned evaluator, not the work of constructing
+     *  the input or materializing it, the number of cuts, or leaf arithmetic.
+     */
+    SupportFunctionSet outer_approximation_if_over_budget(
+        SizeType max_depth, SizeType max_node_visits,
+        const std::vector<Vector<Raw>>& directions = {}) const {
+        constexpr SizeType minimum = Arithmetic::exact ? 1u : 2u;
+        ARIADNE_PRECONDITION(max_depth >= minimum && max_node_visits >= minimum);
+        if (!directions.empty()) {
+            ARIADNE_PRECONDITION(dimension() == 2u);
+            for (const auto& d: directions) {
+                check_direction(d);
+            }
+        }
+        const auto complexity = evaluation_complexity();
+        if (complexity.depth <= max_depth && complexity.node_visits <= max_node_visits) {
+            return *this;
+        }
+        return directions.empty() ? outer_box_approximation() : outer_approximation_2d(directions);
+    }
+
     /** @brief Return native coordinate bounds without conversion to double precision. */
     NativeBox native_bounding_box() const { return _box; }
 
@@ -597,6 +653,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     std::shared_ptr<const Evaluator> _evaluate;
     NativeBox _box;
     bool _known_nonempty = true;
+    SupportEvaluationComplexity _complexity{1u, 1u};
 
     /** @brief Adapt a newly materialized rational enclosure, without the source history. */
     SupportFunctionSet from_rational_enclosure(const SupportFunctionSet<Rational>& enclosure) const {
@@ -633,6 +690,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     /** @brief Install a certified empty box at the native precision. */
     void mark_empty() {
         _evaluate.reset();
+        _complexity = {0u, 0u};
         _known_nonempty = false;
         using I = typename NativeBox::IntervalType;
         const Raw one = Arithmetic::one(_zero);
@@ -642,10 +700,12 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
 
     /** @brief Cache certified axis supports, allowing explicitly unknown emptiness. */
     SupportFunctionSet(DimensionType n, const Raw& zero, Evaluator evaluator,
-                       bool known_nonempty = true)
+                       bool known_nonempty = true,
+                       SupportEvaluationComplexity complexity = {1u, 1u})
         : _zero(zero), _evaluate(evaluator ? std::make_shared<const Evaluator>(std::move(evaluator))
                                             : nullptr),
-          _box(n, Arithmetic::interval(zero, zero)), _known_nonempty(known_nonempty) {
+          _box(n, Arithmetic::interval(zero, zero)), _known_nonempty(known_nonempty),
+          _complexity(complexity) {
         ARIADNE_PRECONDITION(n != 0u);
         const Raw one = Arithmetic::one(_zero);
         if (empty()) {
@@ -742,7 +802,7 @@ SupportFunctionSet<X>::SupportFunctionSet(const RationalSupportFunctionSet& sour
                                  exact[i] = Rational(d[i]);
                              }
                              return Arithmetic::checked(X(source.support(exact), precision));
-                         })) {}
+                         }), true, Detail::support_composite_complexity(source.evaluation_complexity())) {}
 
 /** @brief Minkowski sum, with independent operands in the same arithmetic. */
 template<class X>
@@ -754,9 +814,18 @@ SupportFunctionSet<X> minkowski_sum(const SupportFunctionSet<X>& a, const Suppor
     if (a.empty() || b.empty()) {
         return S(a.dimension(), a._zero, typename S::Evaluator{});
     }
+    // For shared immutable evaluators, h(A+A,d)=h(A,d)+h(A,d).
+    // Evaluate the identical query once, retaining the same outward addition.
+    if (a._evaluate == b._evaluate) {
+        return S(a.dimension(), a._zero, [a](const Vector<typename S::Raw>& d) {
+            const auto value = a.evaluate(d);
+            return A::checked(X(value) + X(value));
+        }, a._known_nonempty, Detail::support_composite_complexity(a.evaluation_complexity()));
+    }
     return S(a.dimension(), a._zero, [a, b](const Vector<typename S::Raw>& d) {
         return A::checked(X(a.evaluate(d)) + X(b.evaluate(d)));
-    }, a._known_nonempty && b._known_nonempty);
+    }, a._known_nonempty && b._known_nonempty,
+       Detail::support_composite_complexity(a.evaluation_complexity(), b.evaluation_complexity()));
 }
 
 /** @brief Closed convex hull of two operands in the same arithmetic. */
@@ -769,14 +838,15 @@ SupportFunctionSet<X> convex_hull(const SupportFunctionSet<X>& a, const SupportF
     if (a.empty()) {
         return b;
     }
-    if (b.empty()) {
+    if (b.empty() || a._evaluate == b._evaluate) {
         return a;
     }
     return S(a.dimension(), a._zero, [a, b](const Vector<typename S::Raw>& d) {
         const auto first = a.evaluate(d);
         const auto second = b.evaluate(d);
         return first < second ? second : first;
-    }, a._known_nonempty || b._known_nonempty);
+    }, a._known_nonempty || b._known_nonempty,
+       Detail::support_composite_complexity(a.evaluation_complexity(), b.evaluation_complexity()));
 }
 
 /** @brief Translate by a point displacement. */
@@ -788,10 +858,20 @@ SupportFunctionSet<X> translate(const SupportFunctionSet<X>& set, const Vector<t
     if (set.empty()) {
         return set;
     }
+    bool zero_offset = true;
+    for (SizeType i = 0u; i != set.dimension(); ++i) {
+        if (displacement[i] != set._zero) {
+            zero_offset = false;
+            break;
+        }
+    }
+    if (zero_offset) {
+        return set;
+    }
     const Vector<X> offset(displacement);
     return S(set.dimension(), set._zero, [set, offset](const Vector<typename S::Raw>& d) {
         return A::checked(X(set.evaluate(d)) + dot(Vector<X>(d), offset));
-    }, set._known_nonempty);
+    }, set._known_nonempty, Detail::support_composite_complexity(set.evaluation_complexity()));
 }
 
 /** @brief Exact rational image or convex hull of all interval matrix images.
@@ -811,10 +891,33 @@ SupportFunctionSet<X> linear_image(const Matrix<X>& matrix, const SupportFunctio
     if (set.empty()) {
         return S(matrix.row_size(), set._zero, typename S::Evaluator{});
     }
+    if (matrix.row_size() == set.dimension()) {
+        bool identity = true;
+        const auto one = A::one(set._zero);
+        for (SizeType i = 0u; i != matrix.row_size() && identity; ++i) {
+            for (SizeType j = 0u; j != matrix.column_size(); ++j) {
+                const auto expected = i == j ? one : set._zero;
+                if constexpr (A::exact) {
+                    if (matrix[i][j] != expected) {
+                        identity = false;
+                        break;
+                    }
+                } else {
+                    if (matrix[i][j].lower_raw() != expected || matrix[i][j].upper_raw() != expected) {
+                        identity = false;
+                        break;
+                    }
+                }
+            }
+        }
+        if (identity) {
+            return set;
+        }
+    }
     const Matrix<X> transposed(transpose(matrix));
     return S(matrix.row_size(), set._zero, [transposed, set](const Vector<typename S::Raw>& d) {
         return set.transformed_support(transposed, d);
-    }, set._known_nonempty);
+    }, set._known_nonempty, Detail::support_composite_complexity(set.evaluation_complexity()));
 }
 
 /** @brief Validated image under a matrix of exact point floats. */
