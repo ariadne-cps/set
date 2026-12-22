@@ -305,8 +305,8 @@ OuterProjection2dResult outer_project2d_with_report(
         }
     }
     const std::array<double, 4> bounds{xl, xu, yl, yu};
-    Polytope polygon = certified_support_polygon_2d(bounds, cuts);
-    const Polytope initial_box = certified_support_polygon_2d(bounds, {});
+    RationalVertexPolytope polygon = certified_support_polygon_2d(bounds, cuts);
+    const RationalVertexPolytope initial_box = certified_support_polygon_2d(bounds, {});
     bool box_unchanged = polygon.number_of_vertices() == initial_box.number_of_vertices();
     if (box_unchanged) {
         for (SizeType i = 0u; i != polygon.number_of_vertices(); ++i) {
@@ -321,7 +321,7 @@ OuterProjection2dResult outer_project2d_with_report(
             relaxed_cuts, batch.simplex_failures, box_unchanged};
 }
 
-Polytope outer_project2d(const ValidatedAffineConstrainedImageSet& set,
+RationalVertexPolytope outer_project2d(const ValidatedAffineConstrainedImageSet& set,
                          SizeType xind, SizeType yind, SizeType directions) {
     return outer_project2d_with_report(set, xind, yind, directions).polygon;
 }

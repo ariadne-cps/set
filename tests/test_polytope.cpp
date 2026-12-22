@@ -47,7 +47,7 @@ RationalPoint make_point(std::initializer_list<Int> values) {
     return RationalPoint(coordinates);
 }
 
-bool has_vertex(const Polytope& p, const RationalPoint& vertex) {
+bool has_vertex(const RationalVertexPolytope& p, const RationalPoint& vertex) {
     for (const auto& candidate: p.vertices()) {
         if (candidate.dimension() != vertex.dimension())
             continue;
@@ -63,12 +63,12 @@ bool has_vertex(const Polytope& p, const RationalPoint& vertex) {
 
 } // namespace
 
-class TestPolytope : public Ariadne::Testing::ContextFixture {
+class TestRationalVertexPolytope : public Ariadne::Testing::ContextFixture {
   public:
     using ContextFixture::ContextFixture;
 
     Void test_dimension_and_empty() {
-        Polytope p(3u);
+        RationalVertexPolytope p(3u);
         ARIADNE_TESTING_EXPECT_EQUAL(p.dimension(), 3u);
         ARIADNE_TESTING_PROVE(p.empty());
         ARIADNE_TESTING_EXPECT_EQUAL(p.number_of_vertices(), 0u);
@@ -80,7 +80,7 @@ class TestPolytope : public Ariadne::Testing::ContextFixture {
     }
 
     Void test_reduction_2d() {
-        Polytope p(2u, {make_point({0, 0}), make_point({2, 0}), make_point({2, 2}),
+        RationalVertexPolytope p(2u, {make_point({0, 0}), make_point({2, 0}), make_point({2, 2}),
                         make_point({0, 2}), make_point({1, 1}), make_point({2, 0}),
                         make_point({1, 0}), make_point({0, 1})});
         p.reduce2d();
@@ -99,23 +99,23 @@ class TestPolytope : public Ariadne::Testing::ContextFixture {
     }
 
     Void test_degenerate_2d() {
-        Polytope empty(2u);
+        RationalVertexPolytope empty(2u);
         empty.reduce2d();
         ARIADNE_TESTING_PROVE(empty.empty());
-        Polytope singleton(2u, {make_point({4, 7}), make_point({4, 7})});
+        RationalVertexPolytope singleton(2u, {make_point({4, 7}), make_point({4, 7})});
         singleton.reduce2d();
         ARIADNE_TESTING_EXPECT_EQUAL(singleton.number_of_vertices(), 1u);
         ARIADNE_TESTING_PROVE(has_vertex(singleton, make_point({4, 7})));
         singleton.reduce2d();
         ARIADNE_TESTING_EXPECT_EQUAL(singleton.number_of_vertices(), 1u);
 
-        Polytope pair(2u, {make_point({3, 4}), make_point({0, 1})});
+        RationalVertexPolytope pair(2u, {make_point({3, 4}), make_point({0, 1})});
         pair.reduce2d();
         ARIADNE_TESTING_EXPECT_EQUAL(pair.number_of_vertices(), 2u);
         ARIADNE_TESTING_PROVE(has_vertex(pair, make_point({3, 4})));
         ARIADNE_TESTING_PROVE(has_vertex(pair, make_point({0, 1})));
 
-        Polytope segment(2u, {make_point({3, 3}), make_point({0, 0}),
+        RationalVertexPolytope segment(2u, {make_point({3, 3}), make_point({0, 0}),
                               make_point({2, 2}), make_point({1, 1}), make_point({3, 3})});
         segment.reduce2d();
         ARIADNE_TESTING_EXPECT_EQUAL(segment.number_of_vertices(), 2u);
@@ -124,15 +124,15 @@ class TestPolytope : public Ariadne::Testing::ContextFixture {
     }
 
     Void test_projection_and_hull() {
-        Polytope p(3u, {make_point({0, 3, 2}), make_point({0, 4, 0}),
+        RationalVertexPolytope p(3u, {make_point({0, 3, 2}), make_point({0, 4, 0}),
                         make_point({1, 3, 0}), make_point({1, 4, 2}),
                         make_point({0, 3, 1})});
-        const Polytope xy = project2d(p, 2u, 1u);
+        const RationalVertexPolytope xy = project2d(p, 2u, 1u);
         ARIADNE_TESTING_EXPECT_EQUAL(xy.dimension(), 2u);
         ARIADNE_TESTING_EXPECT_EQUAL(xy.number_of_vertices(), 4u);
         ARIADNE_TESTING_PROVE(has_vertex(xy, make_point({0, 3})));
         ARIADNE_TESTING_PROVE(has_vertex(xy, make_point({2, 4})));
-        const Polytope union_hull = convex_hull(xy, Polytope(2u, {make_point({3, 5})}));
+        const RationalVertexPolytope union_hull = convex_hull(xy, RationalVertexPolytope(2u, {make_point({3, 5})}));
         ARIADNE_TESTING_PROVE(has_vertex(union_hull, make_point({3, 5})));
         ARIADNE_TESTING_EXPECT_EXCEPTION(project2d(p, 0u, 0u));
         ARIADNE_TESTING_EXPECT_EXCEPTION(project2d(p, 0u, 3u));
@@ -140,20 +140,20 @@ class TestPolytope : public Ariadne::Testing::ContextFixture {
     }
 
     Void test_generator_mean() {
-        Polytope p(2u, {make_point({0, 0}), make_point({1, 0}), make_point({1, 1})});
+        RationalVertexPolytope p(2u, {make_point({0, 0}), make_point({1, 0}), make_point({1, 1})});
         const RationalPoint mean = mean_of_generators(p);
         ARIADNE_TESTING_PROVE(mean[0] == Rational(2) / Rational(3));
         ARIADNE_TESTING_PROVE(mean[1] == Rational(1) / Rational(3));
-        ARIADNE_TESTING_EXPECT_EXCEPTION(mean_of_generators(Polytope(2u)));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(mean_of_generators(RationalVertexPolytope(2u)));
     }
 };
 
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_polytope");
-    ARIADNE_TESTING_ADD_TEST(TestPolytope, test_dimension_and_empty);
-    ARIADNE_TESTING_ADD_TEST(TestPolytope, test_reduction_2d);
-    ARIADNE_TESTING_ADD_TEST(TestPolytope, test_degenerate_2d);
-    ARIADNE_TESTING_ADD_TEST(TestPolytope, test_projection_and_hull);
-    ARIADNE_TESTING_ADD_TEST(TestPolytope, test_generator_mean);
+    ARIADNE_TESTING_ADD_TEST(TestRationalVertexPolytope, test_dimension_and_empty);
+    ARIADNE_TESTING_ADD_TEST(TestRationalVertexPolytope, test_reduction_2d);
+    ARIADNE_TESTING_ADD_TEST(TestRationalVertexPolytope, test_degenerate_2d);
+    ARIADNE_TESTING_ADD_TEST(TestRationalVertexPolytope, test_projection_and_hull);
+    ARIADNE_TESTING_ADD_TEST(TestRationalVertexPolytope, test_generator_mean);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }

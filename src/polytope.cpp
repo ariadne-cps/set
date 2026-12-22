@@ -65,26 +65,26 @@ Rational oriented_area_twice(const RationalPoint& a,
 
 } // namespace
 
-Polytope::Polytope(DimensionType dimension)
+RationalVertexPolytope::RationalVertexPolytope(DimensionType dimension)
     : _dimension(dimension) {}
 
-Polytope::Polytope(DimensionType dimension, const std::vector<VertexType>& points)
+RationalVertexPolytope::RationalVertexPolytope(DimensionType dimension, const std::vector<VertexType>& points)
     : _dimension(dimension) {
     for (const auto& point: points) {
         this->new_vertex(point);
     }
 }
 
-void Polytope::new_vertex(const VertexType& point) {
+void RationalVertexPolytope::new_vertex(const VertexType& point) {
     if (point.dimension() != _dimension) {
-        throw std::invalid_argument("Polytope generator dimension does not match ambient dimension");
+        throw std::invalid_argument("RationalVertexPolytope generator dimension does not match ambient dimension");
     }
     _vertices.push_back(point);
 }
 
-void Polytope::reduce2d() {
+void RationalVertexPolytope::reduce2d() {
     if (_dimension != 2u) {
-        throw std::invalid_argument("Polytope::reduce2d requires dimension two");
+        throw std::invalid_argument("RationalVertexPolytope::reduce2d requires dimension two");
     }
 
     // Keep all original points immutable throughout the hull computation.
@@ -94,7 +94,7 @@ void Polytope::reduce2d() {
     order.reserve(_vertices.size());
     for (SizeType i = 0u; i != _vertices.size(); ++i) {
         if (_vertices[i].dimension() != 2u) {
-            throw std::logic_error("Polytope contains a generator with invalid dimension");
+            throw std::logic_error("RationalVertexPolytope contains a generator with invalid dimension");
         }
         order.push_back(i);
     }
@@ -148,11 +148,11 @@ void Polytope::reduce2d() {
     _vertices.swap(reduced);
 }
 
-Polytope convex_hull(const Polytope& p1, const Polytope& p2) {
+RationalVertexPolytope convex_hull(const RationalVertexPolytope& p1, const RationalVertexPolytope& p2) {
     if (p1.dimension() != p2.dimension()) {
         throw std::invalid_argument("Convex hull requires matching ambient dimensions");
     }
-    Polytope result(p1.dimension());
+    RationalVertexPolytope result(p1.dimension());
     for (const auto& point: p1.vertices())
         result.new_vertex(point);
     for (const auto& point: p2.vertices())
@@ -162,11 +162,11 @@ Polytope convex_hull(const Polytope& p1, const Polytope& p2) {
     return result;
 }
 
-Polytope project2d(const Polytope& p, SizeType xind, SizeType yind) {
+RationalVertexPolytope project2d(const RationalVertexPolytope& p, SizeType xind, SizeType yind) {
     if (xind >= p.dimension() || yind >= p.dimension() || xind == yind) {
-        throw std::invalid_argument("Invalid or repeated projection coordinates for Polytope");
+        throw std::invalid_argument("Invalid or repeated projection coordinates for RationalVertexPolytope");
     }
-    Polytope result(2u);
+    RationalVertexPolytope result(2u);
     for (const auto& point: p.vertices()) {
         Vector<Rational> xy(2u, Rational(0));
         xy[0] = point[xind];
@@ -177,7 +177,7 @@ Polytope project2d(const Polytope& p, SizeType xind, SizeType yind) {
     return result;
 }
 
-RationalPoint mean_of_generators(const Polytope& p) {
+RationalPoint mean_of_generators(const RationalVertexPolytope& p) {
     if (p.empty()) {
         throw std::invalid_argument("Cannot compute mean of an empty polytope's generators");
     }
@@ -192,7 +192,7 @@ RationalPoint mean_of_generators(const Polytope& p) {
     return RationalPoint(sum);
 }
 
-Polytope certified_support_polygon_2d(
+RationalVertexPolytope certified_support_polygon_2d(
     const std::array<double, 4>& bounds,
     const std::vector<CertifiedSupportHalfplane2d>& halfplanes) {
     const auto exact = [](double value) -> Rational {
@@ -212,7 +212,7 @@ Polytope certified_support_polygon_2d(
     return certified_rational_support_polygon_2d(exact_bounds, cuts);
 }
 
-Polytope certified_rational_support_polygon_2d(
+RationalVertexPolytope certified_rational_support_polygon_2d(
     const std::array<Rational, 4>& bounds,
     const std::vector<RationalSupportHalfplane2d>& halfplanes) {
     using Vertex = std::pair<Rational, Rational>;
@@ -270,7 +270,7 @@ Polytope certified_rational_support_polygon_2d(
 
     // Use the generic exact V-polytope representation. Its reduction
     // removes duplicate/collinear generators and preserves degenerate sets.
-    Polytope result(2u);
+    RationalVertexPolytope result(2u);
     for (const auto& vertex: clipped) {
         Vector<Rational> coordinates(2u, Rational(0));
         coordinates[0] = vertex.first;
@@ -552,7 +552,7 @@ Rational RationalHalfspacePolytope::support_upper_bound(const Vector<Rational>& 
     return evaluate(direction).upper;
 }
 
-Polytope certified_rational_support_polytope(
+RationalVertexPolytope certified_rational_support_polytope(
     const RationalBox& bounds,
     const std::vector<RationalSupportHalfspace>& halfspaces,
     SizeType max_bases) {
@@ -563,7 +563,7 @@ Polytope certified_rational_support_polytope(
         throw std::invalid_argument("Support polytope requires positive basis budget");
     }
     const bool empty = validate_halfspaces(bounds, halfspaces);
-    Polytope result(n);
+    RationalVertexPolytope result(n);
     if (empty) {
         return result;
     }

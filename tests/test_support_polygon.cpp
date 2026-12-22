@@ -44,7 +44,7 @@ Rational exact(double value) {
     return Rational(ExactDouble(value));
 }
 
-bool includes(const Polytope& polygon, const Rational& x, const Rational& y) {
+bool includes(const RationalVertexPolytope& polygon, const Rational& x, const Rational& y) {
     const auto& vertices = polygon.vertices();
     if (vertices.empty())
         return false;

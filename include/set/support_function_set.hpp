@@ -119,7 +119,7 @@ template<>
 struct SupportArithmetic<Rational> {
     using Raw = Rational;
     using Result = Rational;
-    using NativeLeaf = Polytope;
+    using NativeLeaf = RationalVertexPolytope;
     using NativeBox = RationalBox;
     static constexpr bool exact = true;
 
@@ -233,7 +233,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
 
     /** @brief Adapt a rational polytope directly, retaining exact directional evaluation. */
     template<class PR>
-    SupportFunctionSet(const Polytope& polytope, PR precision)
+    SupportFunctionSet(const RationalVertexPolytope& polytope, PR precision)
         requires (std::is_same_v<X, FloatBounds<PR>>)
         : SupportFunctionSet(SupportFunctionSet<Rational>(polytope), precision) {}
 
@@ -464,7 +464,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
      *  The returned polygon itself is exact; it is generally only an outer
      *  approximation of the source projection, including for Rational.
      */
-    Polytope outer_project2d(SizeType xind, SizeType yind,
+    RationalVertexPolytope outer_project2d(SizeType xind, SizeType yind,
                              const std::vector<Vector<Raw>>& directions) const {
         ARIADNE_PRECONDITION(xind < dimension() && yind < dimension() && xind != yind);
         for (const auto& d: directions) {
@@ -474,7 +474,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
             Arithmetic::check_point(d[1u], _zero);
         }
         if (empty()) {
-            return Polytope(2u);
+            return RationalVertexPolytope(2u);
         }
         const std::array<Rational, 4> bounds = {
             Rational(Arithmetic::lower(_box[xind])), Rational(Arithmetic::upper(_box[xind])),
@@ -506,14 +506,14 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
      *  throws rather than returning an under-approximating partial hull.
      *  Overflowing support queries are omitted, as in outer_project2d.
      */
-    Polytope outer_polytope(const std::vector<Vector<Raw>>& directions,
+    RationalVertexPolytope outer_polytope(const std::vector<Vector<Raw>>& directions,
                             SizeType max_bases) const {
         ARIADNE_PRECONDITION(max_bases != 0u);
         for (const auto& d: directions) {
             check_direction(d);
         }
         if (empty()) {
-            return Polytope(dimension());
+            return RationalVertexPolytope(dimension());
         }
         const auto bounds = rational_coordinate_box();
         const auto cuts = rational_support_cuts(directions);
@@ -582,7 +582,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     SupportFunctionSet outer_approximation_2d(
         const std::vector<Vector<Raw>>& directions) const {
         ARIADNE_PRECONDITION(dimension() == 2u);
-        const Polytope polygon = outer_project2d(0u, 1u, directions);
+        const RationalVertexPolytope polygon = outer_project2d(0u, 1u, directions);
         if (polygon.empty()) {
             return SupportFunctionSet(dimension(), _zero, Evaluator{});
         }
@@ -788,7 +788,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     }
 
     /** @brief Validate a rational polytope before its evaluator is called. */
-    static Raw checked_polytope(const Polytope& leaf) requires (Arithmetic::exact) {
+    static Raw checked_polytope(const RationalVertexPolytope& leaf) requires (Arithmetic::exact) {
         ARIADNE_PRECONDITION(leaf.dimension() != 0u && !leaf.empty());
         for (const auto& vertex : leaf.vertices()) {
             ARIADNE_PRECONDITION(vertex.dimension() == leaf.dimension());

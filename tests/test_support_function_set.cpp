@@ -235,7 +235,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         Vector<Q> q(2u, Q(0));
         q[0u] = Q(2);
         q[1u] = third;
-        const RationalSupportFunctionSet set(Polytope(2u, {RationalPoint(p), RationalPoint(q)}));
+        const RationalSupportFunctionSet set(RationalVertexPolytope(2u, {RationalPoint(p), RationalPoint(q)}));
         const Vector<Q> diagonal(2u, Q(1));
         const Vector<Q> negative(2u, Q(-1));
         const Q expected = Q(2) + third;
@@ -257,10 +257,10 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         const auto hull = convex_hull(singleton, set);
         ARIADNE_TESTING_PROVE(hull.support(diagonal) == expected);
         ARIADNE_TESTING_PROVE(hull.support(negative) == Q(-2));
-        ARIADNE_TESTING_EXPECT_EXCEPTION(RationalSupportFunctionSet(Polytope(2u)));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(RationalSupportFunctionSet(RationalVertexPolytope(2u)));
 
         const FloatDPValidatedSupportFunctionSet adapted(
-            Polytope(2u, {RationalPoint(p), RationalPoint(q)}), dp);
+            RationalVertexPolytope(2u, {RationalPoint(p), RationalPoint(q)}), dp);
         ARIADNE_TESTING_PROVE(Rational(adapted.support_upper_bound(direction(1, 1)).raw()) >= expected);
 
         const auto dp_box = set.bounding_box();

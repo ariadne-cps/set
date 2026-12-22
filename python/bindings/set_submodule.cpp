@@ -338,46 +338,7 @@ Void export_set_interface(pybind11::module& module) {
     pybind11::class_<RegularSetInterface<ValidatedTag, T>, RegularSetWrapper<ValidatedTag, T>, OpenSetInterface<ValidatedTag, T>, ClosedSetInterface<ValidatedTag, T>> validated_regular_set_interface_class(module, "ValidatedRegularSet", pybind11::multiple_inheritance());
     pybind11::class_<LocatedSetInterface<ValidatedTag, T>, LocatedSetWrapper<ValidatedTag, T>, OvertSetInterface<ValidatedTag, T>, CompactSetInterface<ValidatedTag, T>> validated_located_set_interface_class(module, "ValidatedLocatedSet", pybind11::multiple_inheritance());
 }
-/*
 
-Void export_zonotope(pybind11::module& module)
-{
-    pybind11::class_<Zonotope,pybind11::bases<CompactSetInterface<T>,OpenSetInterface<T>>> zonotope_class(module,"Zonotope");
-    zonotope_class.def(pybind11::init<Zonotope>());
-    zonotope_class.def(pybind11::init<Vector<FloatDP>,Matrix<FloatDP>,Vector<FloatDPError>>());
-    zonotope_class.def(pybind11::init<Vector<FloatDP>,Matrix<FloatDP>>());
-    zonotope_class.def(pybind11::init<BasicSetType>());
-    zonotope_class.def("centre",&Zonotope::centre);
-    zonotope_class.def("generators",&Zonotope::generators);
-    zonotope_class.def("error",&Zonotope::error);
-    zonotope_class.def("contains",&Zonotope::contains);
-    zonotope_class.def("split", (ListSet<Zonotope>(*)(const Zonotope&)) &split);
-    zonotope_class.def("__str__",&__cstr__<Zonotope>);
-
-    module.def("contains", (ValidatedKleenean(*)(const Zonotope&,const ExactPoint&)) &contains);
-    module.def("separated", (ValidatedKleenean(*)(const Zonotope&,const BasicSetType&)) &separated);
-    module.def("overlaps", (ValidatedKleenean(*)(const Zonotope&,const BasicSetType&)) &overlaps);
-    module.def("separated", (ValidatedKleenean(*)(const Zonotope&,const Zonotope&)) &separated);
-
-    module.def("polytope", (Polytope(*)(const Zonotope&)) &polytope);
-    module.def("orthogonal_approximation", (Zonotope(*)(const Zonotope&)) &orthogonal_approximation);
-    module.def("orthogonal_over_approximation", (Zonotope(*)(const Zonotope&)) &orthogonal_over_approximation);
-    module.def("error_free_over_approximation", (Zonotope(*)(const Zonotope&)) &error_free_over_approximation);
-
-//    module.def("image", (Zonotope(*)(const Zonotope&, const ValidatedVectorMultivariateFunction&)) &image);
-}
-
-Void export_polytope(pybind11::module& module)
-{
-    pybind11::class_<Polytope,pybind11::bases<LocatedSetInterface<T>>> polytope_class(module,"Polytope");
-    polytope_class.def(pybind11::init<Polytope>());
-    polytope_class.def(pybind11::init<Int>());
-    polytope_class.def("new_vertex",&Polytope::new_vertex);
-    polytope_class.def("__iter__",boost::python::range(&Polytope::vertices_begin,&Polytope::vertices_end));
-    polytope_class.def(self_ns::str(self));
-}
-
-*/
 
 Void export_curve(pybind11::module& module) {
     pybind11::class_<Curve> smooth_curve_class(module, "Curve");

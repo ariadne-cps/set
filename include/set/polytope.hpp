@@ -48,17 +48,17 @@ namespace Ariadne {
  *  general vertex/facet conversion or arbitrary-dimensional hull reduction is
  *  implied by this representation.
  */
-class Polytope {
+class RationalVertexPolytope {
   public:
     using VertexType = RationalPoint;
     using ConstIterator = std::vector<VertexType>::const_iterator;
 
     /** @brief Construct the empty zero-dimensional polytope. */
-    Polytope() = default;
+    RationalVertexPolytope() = default;
     /** @brief Construct an empty polytope with specified ambient dimension. */
-    explicit Polytope(DimensionType dimension);
+    explicit RationalVertexPolytope(DimensionType dimension);
     /** @brief Construct the convex hull of the supplied points in a specified ambient dimension. */
-    Polytope(DimensionType dimension, const std::vector<VertexType>& points);
+    RationalVertexPolytope(DimensionType dimension, const std::vector<VertexType>& points);
 
     /** @brief Return the ambient dimension, including for empty polytopes. */
     DimensionType dimension() const { return _dimension; }
@@ -109,7 +109,7 @@ struct CertifiedSupportHalfplane2d {
  *  Invalid or nonfinite inputs throw. Empty and degenerate intersections
  *  are returned explicitly.
  */
-Polytope certified_support_polygon_2d(
+RationalVertexPolytope certified_support_polygon_2d(
     const std::array<double, 4>& bounds,
     const std::vector<CertifiedSupportHalfplane2d>& halfplanes);
 
@@ -124,7 +124,7 @@ struct RationalSupportHalfplane2d {
  *  Bounds are ordered as xmin,xmax,ymin,ymax. The caller must certify
  *  every enclosing bound and cut. No conversion to binary64 is performed.
  */
-Polytope certified_rational_support_polygon_2d(
+RationalVertexPolytope certified_rational_support_polygon_2d(
     const std::array<Rational, 4>& bounds,
     const std::vector<RationalSupportHalfplane2d>& halfplanes);
 
@@ -197,26 +197,26 @@ class RationalHalfspacePolytope {
  *  Intended for small dimensions and modest cut counts. Use the dedicated
  *  exact clipping routine for large two-dimensional cut lists.
  */
-Polytope certified_rational_support_polytope(
+RationalVertexPolytope certified_rational_support_polytope(
     const RationalBox& bounds,
     const std::vector<RationalSupportHalfspace>& halfspaces,
     SizeType max_bases);
 
 /** @brief Convex hull of two vertex-represented polytopes of the same ambient dimension. */
-Polytope convex_hull(const Polytope& p1, const Polytope& p2);
+RationalVertexPolytope convex_hull(const RationalVertexPolytope& p1, const RationalVertexPolytope& p2);
 
 /** @brief Exact convex hull of a coordinate projection, without an N-dimensional hull computation.
  *
  *  The two coordinates must be distinct and valid even if the polytope is
  *  empty. This operation is geometric, not a drawing operation.
  */
-Polytope project2d(const Polytope& p, SizeType xind, SizeType yind);
+RationalVertexPolytope project2d(const RationalVertexPolytope& p, SizeType xind, SizeType yind);
 
 /** @brief Arithmetic mean of the stored generators, not the polytope's volume centroid.
  *
  *  Throws if the polytope has no generators.
  */
-RationalPoint mean_of_generators(const Polytope& p);
+RationalPoint mean_of_generators(const RationalVertexPolytope& p);
 
 } // namespace Ariadne
 

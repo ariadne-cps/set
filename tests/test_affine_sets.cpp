@@ -71,7 +71,7 @@ namespace {
 
 // Exact convex-polygon predicate for checking a *relative* inclusion.
 // The proof of soundness of each projection comes from its support bounds.
-bool contains_projected_point(const Polytope& outer,
+bool contains_projected_point(const RationalVertexPolytope& outer,
                               const Rational& x, const Rational& y) {
     const auto& vertices = outer.vertices();
     if (vertices.empty())
