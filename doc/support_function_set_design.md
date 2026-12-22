@@ -113,3 +113,11 @@ Match the existing Ariadne Set file banner, GPL notice, copyright year, include 
 - Function's derivative contract is not suitable as a universal support oracle.
 - No C++ implementation, dependency updates, builds, tests or benchmarks in this documentation increment. Source inspection is not numerical qualification.
 - Next: implement and qualify the native leaf/contract and first composition operations.
+
+### 2026-12-22 — initial C++ support representation
+
+- Based on [design baseline c76ffc9](https://github.com/ariadne-cps/set/commit/c76ffc99ad07c3bccd35a17d6c236c5378e83795). This entry belongs to the commit introducing the implementation; its history is available in [the journal history](https://github.com/ariadne-cps/set/commits/main/doc/support_function_set_design.md).
+- Added a concrete DP `SupportFunctionSet` implementing the existing validated Euclidean compact-set interface. Native affine remainder and exact box constructors delegate to Geometry's existing implementation. No unrestricted callback constructor is public.
+- Added lazy sum, hull, translation, and exact/interval linear image. Shared immutable evaluators own operand values; coordinate enclosures are cached at construction. Algebra's transpose, matrix-vector product and dot are reused. The pulled-back interval direction is anchored at its lower endpoints and corrected with the certified coordinate radii. Interval matrices denote the convex hull of all independent-entry matrix images.
+- Predicates initially use only coordinate enclosure certificates; no general directional separation search, overlap, empty-set representation or general support lower bound. DP-only public API follows the current DP Euclidean geometric interface; MP, Python, reduction, constrained support extraction and Evolution integration remain pending.
+- Registered the C++ implementation and test target, and added analytic tests for native support, negative values, zero direction, correlation, lazy ownership, compositions, singular/rectangular maps, interval uncertainty, exact rational rounding containment, overflow and strict geometric predicates. Source-level inspection only: no local checkout or compiler qualification available (GitHub DNS inaccessible in the execution environment). CI and formatting must be checked before declaring this increment qualified.

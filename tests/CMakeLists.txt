@@ -10,6 +10,7 @@ set(UNIT_TESTS
     test_multifunction_image
     test_polytope
     test_support_polygon
+    test_support_function_set
 )
 foreach(TEST IN LISTS UNIT_TESTS)
     add_executable(${TEST} ${TEST}.cpp)
