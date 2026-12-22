@@ -1,0 +1,115 @@
+# Support-function set design
+
+Author: Luca Geretti
+
+Status: initial design and dependency audit, 2026-12-22. This document is the living design and implementation journal for the support-function representation in Ariadne Set. The first application is validated reachability of linear differential systems; the set representation remains independent of the dynamics.
+
+## Ownership
+
+- Geometry owns the abstract geometric set contracts and affine remainder primitives. Introduce a lower-level support capability only when an actual consumer requires it.
+- Algebra owns vector, covector and matrix arithmetic, matrix exponential, phi functions and semigroup estimates.
+- Function owns existing scalar/vector function evaluation, composition and certified function models where their contracts apply. Do not introduce a parallel support-function hierarchy here.
+- Set owns the concrete SupportFunctionSet, its oracle, generic set operations and finite outer approximations.
+- Integration owns validated numerical integration and flow certificates; it must not depend on Set.
+- Evolution owns the construction of reachable sets, step selection and orbit storage.
+
+Preserve the [functional dependency DAG](https://github.com/ariadne-cps/ariadne/blob/main/doc/structure.md). Reuse lower-layer functionality instead of duplicating implementations.
+
+## Reuse audit
+
+The dependency chain pinned by Set at the time of this audit is:
+
+| Repository | Pinned commit |
+| --- | --- |
+| constraint-solving | 49afc2d3a35000be3f42d0edc5007a246333cfaa |
+| nonlinear-programming | 3e3849d722ed5887aebff77d170e80bcb7a48aef |
+| function | f7b0d66e0db0ee9154df53a884b7fbbc32ba6e38 |
+| geometry | 422ca0aff1f1c5bb78915e6dd2165e5f9a459d91 |
+| algebra | 15cab6a305677bdcd502e5949b15af3a4515ec16 |
+| linear-programming | 5d76bbbdccde720632ded7020581cc162aad824c |
+
+Both paths to Algebra select the same commit.
+
+| Existing implementation | Reuse decision |
+| --- | --- |
+| [Algebra matrix/vector/covector](https://github.com/ariadne-cps/algebra/tree/15cab6a305677bdcd502e5949b15af3a4515ec16/include/algebra) | Use existing products, transpose and outward arithmetic. |
+| [MatrixExponential](https://github.com/ariadne-cps/algebra/blob/15cab6a305677bdcd502e5949b15af3a4515ec16/include/algebra/matrix_exponential.hpp) | Validated and approximate DP/MP exponentials. Check result status. |
+| [MatrixPhiFunctions](https://github.com/ariadne-cps/algebra/blob/15cab6a305677bdcd502e5949b15af3a4515ec16/include/algebra/matrix_phi_functions.hpp) | Reuse for constant affine forcing, not arbitrary nonsmooth support integrals. |
+| [Semigroup bounds](https://github.com/ariadne-cps/algebra/blob/15cab6a305677bdcd502e5949b15af3a4515ec16/include/algebra/matrix_semigroup.hpp) | Reuse logarithmic norms and semigroup integral bounds. |
+| [AffineRemainder](https://github.com/ariadne-cps/geometry/blob/422ca0aff1f1c5bb78915e6dd2165e5f9a459d91/include/geometry/affine_remainder.hpp) | Reuse support, from_box, bounding_box, linear_image, minkowski_sum and reduce. Do not recode its directional support formula. |
+| [Function composition](https://github.com/ariadne-cps/function/blob/f7b0d66e0db0ee9154df53a884b7fbbc32ba6e38/include/function/function.hpp) | Reuse existing scalar/vector composition and arithmetic when applicable. Audit nonsmooth evaluation. |
+| [FunctionInterface](https://github.com/ariadne-cps/function/blob/f7b0d66e0db0ee9154df53a884b7fbbc32ba6e38/include/function/function_interface.hpp) | Requires derivative and differential/model calls. Do not impose it on all support functions or supply fictitious derivatives. |
+| [Symbolic remainder design](https://github.com/ariadne-cps/function/blob/f7b0d66e0db0ee9154df53a884b7fbbc32ba6e38/doc/symbolic_remainder_taylor_function_design.md) | Explicitly assigns geometric set operations outside Function. Reuse the native remainder representation. |
+| [Affine outer projection](../src/affine_outer_projection.cpp) | Extract its outward-certified dual support computation into a reusable dimension-independent kernel, preserving the zero-dual fallback and regression tests. |
+| [Polytope](../include/set/polytope.hpp) | Reuse certified_support_polygon_2d for outer projection; clipping does not certify supplied cuts. |
+
+This audit inspected source, not a compiled dependency checkout. Before changing gitlinks verify dependency consistency. Do not upgrade dependencies just to use an operation already present.
+
+## Mathematical and numerical contract
+
+For a nonempty compact convex set X, h_X(d) = sup_{x in X} d^T x uniquely determines X. For a nonconvex set it represents the closed convex hull. Support functions are positively homogeneous and subadditive but generally nonsmooth.
+
+Distinguish mathematical h_X from a certified upper oracle u(d) >= h_X(d). An upper oracle need not itself be sublinear or exact. An arbitrary callback is not a trusted validated constructor. Upper evidence alone does not establish nonemptiness, overlap, exact membership or exact support equality. Constructors must establish the semantics of the represented set/enclosure. If arbitrary cuts define an outer polyhedron, operations must bound that polyhedron itself, not just its original target.
+
+Initially require nonempty compact sets, finite point directions, consistent precision and certified finite coordinate bounds. Empty and unbounded sets are explicit future cases, not encoded as zero. Zero direction has exact zero support. Negative support values are valid. Prefer precision-parametric DP/MP design; qualify each separately.
+
+Expose support_upper_bound(direction) or the equivalent existing naming convention. A two-sided support enclosure is a separate capability where available. Numerical failure must be explicit or use a sound finite bounding-box fallback. Provide the existing CompactSetInterface semantics where types and wrapper contracts permit: coordinate bounds for bounding_box and strict inside; separated may be proved by a separating direction but inconclusive evidence is not overlap. Do not claim LocatedSet semantics from upper evidence alone.
+
+### Transformed directions
+
+For exact M, h_{MX}(d) = h_X(M^T d). Even exact point-float inputs can produce a rounded direction. Evaluating only the midpoint of the computed interval direction is unsound. For q in Q, point q0 and certified coordinate bounds |x_i| <= r_i, use
+
+    h_X(q) <= u_X(q0) + sum_i r_i * sup_{q in Q}|q_i - q0_i|.
+
+Use outward arithmetic throughout, or a proven interval-direction oracle. Reuse equivalent lower-level primitives. Define the semantics of interval matrix images explicitly, including loss of correlation.
+
+## Composition and storage
+
+Provide immutable, value-semantic handles, with shared const nodes if useful. No dangling references. The exact support identities are:
+
+| Set operation | Support |
+| --- | --- |
+| Minkowski sum | h_X(d) + h_Y(d) |
+| Linear image | h_X(M^T d) |
+| Translation | h_X(d) + d^T b |
+| Convex hull of union | max(h_X(d), h_Y(d)) |
+| Projection | h_X(P^T d) |
+
+Use a single shared implementation per operation. Native leaves and adapters reuse existing primitives. Intersection is not min(h_X,h_Y), which only bounds its support. A lazy support oracle accepts arbitrary directions; a finite template polyhedron is a separate representation. Cache only immutable evidence. Investigate flattening sums, composition of consecutive exact maps, shared subgraphs and certified reduction to prevent unbounded history growth.
+
+Proposed files: include/set/support_function_set.hpp, src/support_function_set.cpp (if required), tests/test_support_function_set.cpp, umbrella registration, Python bindings and tutorial. Public names remain subject to API review.
+
+## Linear differential dynamics
+
+For x' = A x + B u + b, fixed real A,B,b, t >= 0, nonempty compact convex X0,U and arbitrary measurable time-varying u in U,
+
+    h_R(t)(d) = h_X0(exp(A^T t)d)
+              + d^T [t phi_1(A t)b]
+              + integral_0^t h_U(B^T exp(A^T s)d) ds.
+
+The formula represents fixed-time reachability, not the swept flowpipe. For a single unknown constant input, use the support of the image by t phi_1(A t) B instead. For A=0 the integral simplifies to t h_U(B^T d). Singleton forcing uses phi functions. The general integrand may have kinks; smooth quadrature assumptions must be justified, or use certified interval subdivision and Lipschitz bounds. Do not apply a phi function through a nonlinear support oracle.
+
+Evolution assembles sets from Algebra certificates and appropriate Integration services. Set must not depend on either the integrator or the system type. A lazy integral leaf may use a certified immutable producer contract, with explicit semantic provenance. Flowpipe convexification over time requires a separate enclosure proof.
+
+## Implementation and qualification sequence
+
+1. Establish the initial support contract and native AffineRemainder adapter. Test nonzero centres, negative support, zero directions, shared-generator cancellation, dimension/precision errors and overflow. Register public umbrella and tests.
+2. Add generic composition and rigorous transformed directions. Test non-axis, non-dyadic, cancellation-heavy directions, singular and rectangular matrices, interval uncertainty, and independent rational references. Validate bounding_box, strict inside and separated.
+3. Reuse boxes, zonotopes, polytopes and constrained affine sets. Refactor the dual support kernel without changing its certificate or legacy projection behavior.
+4. Add finite template materialization and 2D adapters in their owning modules; verify outer inclusion after reduction. Profile repeated propagation, caching and memory growth.
+5. Connect validated fixed-time linear evolution. Test A=0, singleton input, singular/nilpotent and nonnormal A, rotation with nonsmooth box support, time-varying vs constant input, rounding failures and flowpipe vs endpoint. Review orbit Enclosure coupling before adapting it.
+6. Qualify DP/MP and Python parity where supported; add tutorials and benchmarks. Run Set and relevant downstream tests and format checks.
+
+## Source conventions
+
+Match the existing Ariadne Set file banner, GPL notice, copyright year, include guards, Doxygen conventions and formatting for every new C++ source, header and test. Use Luca Geretti as author and copyright holder for new files, not a generic contributor attribution. Preserve existing attribution in modified files. Document implementation increments here with links, verification, limitations and remaining work.
+
+## Journal
+
+### 2026-12-22 — initial design
+
+- Established module ownership, lower-layer reuse audit, directional contract, storage and qualification plan.
+- Set's pinned Algebra dependency agrees on both paths; the relevant affine remainder and matrix-function headers exist at the pinned commits.
+- Function's derivative contract is not suitable as a universal support oracle.
+- No C++ implementation, dependency updates, builds, tests or benchmarks in this documentation increment. Source inspection is not numerical qualification.
+- Next: implement and qualify the native leaf/contract and first composition operations.
