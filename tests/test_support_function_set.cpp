@@ -170,6 +170,61 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(!definitely(set.separated(box(1, 2, 0, 1))));
         ARIADNE_TESTING_EXPECT_EXCEPTION(set.inside(ExactBoxType::unit_box(1u)));
     }
+    /** @brief Verify directed certificates and bounded search on correlated sets. */
+    template<class S>
+    Void check_directional_separation(const S& diagonal, const typename S::Raw& zero,
+                                      const typename S::Raw& one) {
+        using F = typename S::Raw;
+        Vector<F> direction(2u, one);
+        direction[1u] = -one;
+        const auto away = box(1, 1, -1, -1);
+        const auto touching = box(1, 2, 1, 2);
+        // All coordinate projections intersect, but the diagonal does not.
+        ARIADNE_TESTING_PROVE(!definitely(diagonal.separated(away, 0u)));
+        ARIADNE_TESTING_PROVE(definitely(diagonal.separated_in_direction(away, direction)));
+        ARIADNE_TESTING_PROVE(definitely(diagonal.separated(away)));
+        ARIADNE_TESTING_PROVE(!definitely(diagonal.separated_in_direction(touching, direction)));
+        ARIADNE_TESTING_PROVE(!definitely(diagonal.separated(touching)));
+        ARIADNE_TESTING_PROVE(!definitely(diagonal.separated_in_direction(away, Vector<F>(2u, zero))));
+
+        Vector<F> offset(2u, zero);
+        offset[0u] = one;
+        const auto parallel = translate(diagonal, offset);
+        ARIADNE_TESTING_PROVE(definitely(diagonal.separated_in_direction(parallel, direction)));
+        ARIADNE_TESTING_PROVE(!definitely(diagonal.separated_in_direction(parallel, Vector<F>(-direction))));
+        ARIADNE_TESTING_PROVE(!definitely(diagonal.separated_in_direction(diagonal, direction)));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(diagonal.separated_in_direction(away, Vector<F>(1u, one)));
+
+        // A non-unit slope needs a direction outside the automatic signed pairs.
+        Matrix<F> map(2u, 2u, zero);
+        map[0u][0u] = one;
+        map[1u][0u] = one;
+        map[1u][1u] = one;
+        const auto sloped = linear_image(map, diagonal);
+        if constexpr (std::is_same_v<F, Rational>) {
+            direction[0u] = Rational(2);
+        } else {
+            direction[0u] = F(2u, one.precision());
+        }
+        const auto off_line = box(1, 1, 1, 1);
+        ARIADNE_TESTING_PROVE(!definitely(sloped.separated(off_line)));
+        ARIADNE_TESTING_PROVE(definitely(sloped.separated_in_direction(off_line, direction)));
+    }
+
+    /** @brief Direction certificates share exact comparison across all arithmetic types. */
+    Void test_directional_separation() {
+        const RationalZonotope qline(Vector<Rational>(2u, Rational(0)),
+                                    Matrix<Rational>(2u, 1u, Rational(1)));
+        check_directional_separation(RationalSupportFunctionSet(qline), Rational(0), Rational(1));
+        const FloatDP dz(0u, dp), du(1u, dp);
+        const FloatDPValidatedZonotope dline(Vector<FloatDP>(2u, dz), Matrix<FloatDP>(2u, 1u, du));
+        check_directional_separation(DPSet(dline), dz, du);
+        const MultiplePrecision precision(80u);
+        const FloatMP mz(0u, precision), mu(1u, precision);
+        const FloatMPValidatedZonotope mline(Vector<FloatMP>(2u, mz), Matrix<FloatMP>(2u, 1u, mu));
+        check_directional_separation(FloatMPValidatedSupportFunctionSet(mline), mz, mu);
+    }
+
     /** @brief Exact non-dyadic rational supports and compositions. */
     Void test_rational_support() {
         using Q = Rational;
@@ -262,6 +317,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_linear_images);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_uncertainty_and_rounding);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_geometric_predicates);
+    ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_directional_separation);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_rational_support);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_validated_precisions);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);

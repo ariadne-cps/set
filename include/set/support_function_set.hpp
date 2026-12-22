@@ -250,10 +250,106 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         return widen(bounding_box()).inside(box);
     }
 
-    /** @brief Certify separation via coordinate bounds; failure is inconclusive. */
-    ValidatedLowerKleenean separated(const ExactBoxType& box) const override {
+    /** @brief Certify strict separation from a closed box in a supplied direction.
+     *
+     *  Compare the certified upper support with the exact minimum of the
+     *  linear functional on the box. Stored float directions and the
+     *  returned float upper bound are interpreted as exact dyadic rationals.
+     *  This avoids a second rounding or conversion to a DP bounding box.
+     *  An unsuccessful test is inconclusive, not a proof of intersection.
+     *  Unbounded projected endpoints give no directional certificate.
+     */
+    ValidatedLowerKleenean separated_in_direction(const ExactBoxType& box,
+                                                  const Vector<Raw>& direction) const {
         ARIADNE_PRECONDITION(box.dimension() == dimension());
-        return widen(bounding_box()).separated(box);
+        check_direction(direction);
+        Rational minimum(0);
+        bool finite = true;
+        for (SizeType i = 0u; i != dimension(); ++i) {
+            const auto& lo = box[i].lower_bound();
+            const auto& hi = box[i].upper_bound();
+            if (lo > hi) {
+                return true; // An empty box is disjoint from every set.
+            }
+            if (direction[i] == _zero) {
+                continue;
+            }
+            const auto& endpoint = direction[i] > _zero ? lo : hi;
+            if (!is_finite(endpoint)) {
+                finite = false;
+                continue;
+            }
+            minimum += Rational(direction[i]) * Rational(endpoint);
+        }
+        if (!finite) {
+            return false;
+        }
+        return Rational(evaluate(direction)) < minimum;
+    }
+
+    /** @brief Certify strict separation from another support set in a direction.
+     *  The two upper certificates bound h_A(d)+h_B(-d). A negative sum
+     *  proves disjointness. No lower support oracle or membership is assumed.
+     */
+    ValidatedLowerKleenean separated_in_direction(const SupportFunctionSet& other,
+                                                  const Vector<Raw>& direction) const {
+        check_direction(direction);
+        ARIADNE_PRECONDITION(other.dimension() == dimension());
+        const Vector<Raw> opposite(-direction);
+        other.check_direction(opposite);
+        return Rational(evaluate(direction)) + Rational(other.evaluate(opposite)) < Rational(0);
+    }
+
+    /** @brief Certify box separation with a bounded deterministic direction search.
+     *  First use native cached coordinate bounds; then try up to direction_budget
+     *  two-coordinate signed directions. Zero budget uses only coordinate
+     *  certificates. An overflow in a heuristic support query is skipped.
+     *  This is a sufficient test, not a complete separation algorithm.
+     */
+    ValidatedLowerKleenean separated(const ExactBoxType& box, SizeType direction_budget) const {
+        ARIADNE_PRECONDITION(box.dimension() == dimension());
+        for (SizeType i = 0u; i != dimension(); ++i) {
+            const auto& lo = box[i].lower_bound();
+            const auto& hi = box[i].upper_bound();
+            if (lo > hi) {
+                return true;
+            }
+            if ((is_finite(lo) && Rational(Arithmetic::upper(_box[i])) < Rational(lo)) ||
+                (is_finite(hi) && Rational(Arithmetic::lower(_box[i])) > Rational(hi))) {
+                return true;
+            }
+        }
+        const Raw one = Arithmetic::one(_zero);
+        Vector<Raw> direction(dimension(), _zero);
+        for (SizeType i = 0u; i != dimension() && direction_budget != 0u; ++i) {
+            for (SizeType j = i + 1u; j != dimension() && direction_budget != 0u; ++j) {
+                for (int first : {1, -1}) {
+                    direction[i] = first == 1 ? one : neg(one);
+                    for (int second : {1, -1}) {
+                        if (direction_budget == 0u) {
+                            return false;
+                        }
+                        --direction_budget;
+                        direction[j] = second == 1 ? one : neg(one);
+                        try {
+                            if (definitely(separated_in_direction(box, direction))) {
+                                return true;
+                            }
+                        } catch (const std::overflow_error&) {
+                            // A failed numerical certificate proves nothing.
+                        }
+                    }
+                }
+                direction[j] = _zero;
+            }
+            direction[i] = _zero;
+        }
+        return false;
+    }
+
+    /** @brief Certify separation using cached bounds and at most 32 extra directions. */
+    ValidatedLowerKleenean separated(const ExactBoxType& box) const override {
+        return separated(box, 32u);
     }
 
     /** @brief Return an independently owned handle with the same set semantics.
