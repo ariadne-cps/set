@@ -38,12 +38,24 @@
 
 #include "geometry/affine_remainder.hpp"
 #include "geometry/set_interface.hpp"
+#include "set/affine_set.hpp"
 #include "set/polytope.hpp"
 #include "set/zonotope.hpp"
 
 namespace Ariadne {
 
 namespace Detail {
+
+/** @brief Exact support of a finite rational box in a rational direction. */
+inline Rational rational_box_support(const RationalBox& box, const Vector<Rational>& direction) {
+    Rational value(0);
+    for (SizeType i = 0u; i != direction.size(); ++i) {
+        const Rational a = direction[i] * box[i].lower_bound();
+        const Rational b = direction[i] * box[i].upper_bound();
+        value += a < b ? b : a;
+    }
+    return value;
+}
 
 /** @brief Numerical policy for validated support evaluation with outward rounding. */
 template<class X>
@@ -150,7 +162,9 @@ template<class X> SupportFunctionSet<X> linear_image(const Matrix<X>&, const Sup
  *  defined by the originating leaf and geometric operations. Rational support
  *  is exact; validated support is a finite outward upper bound for nonempty
  *  sets. A known empty set has support -infinity in every direction,
- *  including zero. Copies own
+ *  including zero. A validated affine-constrained leaf may have unknown
+ *  emptiness; its upper evidence remains valid even when it is empty.
+ *  Copies own
  *  immutable shared evaluators. Arbitrary point directions are supported.
  *  Native coordinate bounds retain the arithmetic type; the existing
  *  Euclidean compact-set interface exposes a DP outer box.
@@ -186,13 +200,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     explicit SupportFunctionSet(const RationalBox& box) requires (Arithmetic::exact)
         : SupportFunctionSet(box.dimension(), checked_rational_box(box),
                              [box](const Vector<Raw>& d) {
-                                 Raw value(0);
-                                 for (SizeType i = 0u; i != d.size(); ++i) {
-                                     const Raw a = d[i] * box[i].lower_bound();
-                                     const Raw b = d[i] * box[i].upper_bound();
-                                     value += a < b ? b : a;
-                                 }
-                                 return value;
+                                 return Detail::rational_box_support(box, d);
                              }) {}
 
     /** @brief Construct from an exact floating-point box at an explicit precision. */
@@ -242,8 +250,109 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         return empty_set(n, dp);
     }
 
-    /** @brief Whether this handle is explicitly empty, not a feasibility guess. */
+    /** @brief Adapt the closed convex hull of a validated affine-constrained image.
+     *
+     *  Use its existing certified directional kernel, with the original
+     *  coordinate enclosure as a finite fallback. For MP directions the
+     *  DP query is corrected using exact rational direction differences
+     *  and coordinate radii; the source itself remains double precision.
+     *  Only independently certified emptiness produces the empty state.
+     */
+    template<class PR>
+    static SupportFunctionSet from_affine_constrained_image(
+        const ValidatedAffineConstrainedImageSet& source, PR precision,
+        bool attempt_simplex = true) requires (std::is_same_v<X, FloatBounds<PR>>) {
+        const SizeType n = source.dimension();
+        ARIADNE_PRECONDITION(n != 0u);
+        const auto domain = source.domain();
+        for (SizeType i = 0u; i != domain.dimension(); ++i) {
+            const auto& lo = domain[i].lower_bound();
+            const auto& hi = domain[i].upper_bound();
+            if (lo > hi) {
+                return empty_set(n, precision);
+            }
+            ARIADNE_PRECONDITION(is_finite(lo) && is_finite(hi));
+        }
+
+        // Natural guard ranges provide independent emptiness certificates.
+        // Do not infer either outcome from an approximate solver status.
+        bool known_nonempty = true;
+        for (const auto& guard : source.constraint_models()) {
+            const auto range = guard.function().range();
+            const auto& lo = range.lower_bound().raw();
+            const auto& hi = range.upper_bound().raw();
+            const auto& guard_lo = guard.lower_bound();
+            const auto& guard_hi = guard.upper_bound();
+            if (hi < guard_lo.lower_raw() || lo > guard_hi.upper_raw() ||
+                guard_lo.lower_raw() > guard_hi.upper_raw()) {
+                return empty_set(n, precision);
+            }
+            if (!(lo >= guard_lo.upper_raw() && hi <= guard_hi.lower_raw())) {
+                known_nonempty = false;
+            }
+        }
+
+        const auto enclosure = source.bounding_box();
+        RationalBox box(n, RationalInterval(Rational(0), Rational(0)));
+        for (SizeType i = 0u; i != n; ++i) {
+            const auto& lo = enclosure[i].lower_bound().raw();
+            const auto& hi = enclosure[i].upper_bound().raw();
+            if (lo > hi) {
+                return empty_set(n, precision);
+            }
+            ARIADNE_PRECONDITION(is_finite(lo) && is_finite(hi));
+            box[i] = RationalInterval(Rational(lo), Rational(hi));
+        }
+        return SupportFunctionSet(n, Raw(0u, precision),
+            [source, box, precision, attempt_simplex](const Vector<Raw>& direction) {
+                const Vector<Rational> exact_direction(direction);
+                Rational best = Detail::rational_box_support(box, exact_direction);
+                Vector<FloatDP> query(direction.size(), FloatDP(0u, dp));
+                Rational correction(0);
+                bool representable = true;
+                for (SizeType i = 0u; i != direction.size(); ++i) {
+                    const FloatDP q(exact_direction[i], down, dp);
+                    if (!is_finite(q)) {
+                        representable = false;
+                        break;
+                    }
+                    query[i] = q;
+                    const Rational radius = max(abs(box[i].lower_bound()), abs(box[i].upper_bound()));
+                    correction += radius * abs(exact_direction[i] - Rational(q));
+                }
+                if (representable) {
+                    const auto certified = affine_support_upper_bound(source, query, attempt_simplex);
+                    if (certified) {
+                        const Rational candidate = Rational(certified->raw()) + correction;
+                        if (candidate < best) {
+                            best = candidate;
+                        }
+                    }
+                }
+                return Arithmetic::checked(X(best, precision));
+            }, known_nonempty);
+    }
+
+    /** @brief Adapt a DP affine-constrained source at double precision. */
+    static SupportFunctionSet from_affine_constrained_image(
+        const ValidatedAffineConstrainedImageSet& source, bool attempt_simplex = true)
+        requires (std::is_same_v<X, FloatDPBounds>) {
+        return from_affine_constrained_image(source, dp, attempt_simplex);
+    }
+
+    /** @brief Whether this handle is known empty; false is not a nonemptiness certificate. */
     bool empty() const { return !_evaluate; }
+
+    /** @brief Validated emptiness status, distinct from the known-empty representation flag. */
+    ValidatedKleenean is_empty() const {
+        if (empty()) {
+            return true;
+        }
+        if (_known_nonempty) {
+            return false;
+        }
+        return indeterminate;
+    }
 
     /** @brief Return the ambient dimension. */
     DimensionType dimension() const override { return _box.dimension(); }
@@ -403,7 +512,8 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         if (empty()) {
             return os << "SupportFunctionSet(dimension=" << dimension() << ", empty)";
         }
-        return os << "SupportFunctionSet(dimension=" << dimension() << ", box=" << _box << ")";
+        return os << "SupportFunctionSet(dimension=" << dimension() << ", box=" << _box
+                  << (_known_nonempty ? ")" : ", emptiness=unknown)");
     }
 
   private:
@@ -411,6 +521,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     Raw _zero;
     std::shared_ptr<const Evaluator> _evaluate;
     NativeBox _box;
+    bool _known_nonempty = true;
 
     /** @brief Validate a rational polytope before its evaluator is called. */
     static Raw checked_polytope(const Polytope& leaf) requires (Arithmetic::exact) {
@@ -435,19 +546,26 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         return Raw(0);
     }
 
-    /** @brief Construct a certified evaluator and cache axis supports; a null evaluator is explicitly empty. */
-    SupportFunctionSet(DimensionType n, const Raw& zero, Evaluator evaluator)
+    /** @brief Install a certified empty box at the native precision. */
+    void mark_empty() {
+        _evaluate.reset();
+        _known_nonempty = false;
+        using I = typename NativeBox::IntervalType;
+        const Raw one = Arithmetic::one(_zero);
+        _box = NativeBox(dimension(), I(typename I::LowerBoundType(one),
+                                       typename I::UpperBoundType(_zero)));
+    }
+
+    /** @brief Cache certified axis supports, allowing explicitly unknown emptiness. */
+    SupportFunctionSet(DimensionType n, const Raw& zero, Evaluator evaluator,
+                       bool known_nonempty = true)
         : _zero(zero), _evaluate(evaluator ? std::make_shared<const Evaluator>(std::move(evaluator))
                                             : nullptr),
-          _box(n, Arithmetic::interval(zero, zero)) {
+          _box(n, Arithmetic::interval(zero, zero)), _known_nonempty(known_nonempty) {
         ARIADNE_PRECONDITION(n != 0u);
         const Raw one = Arithmetic::one(_zero);
         if (empty()) {
-            using I = typename NativeBox::IntervalType;
-            // Deliberately reversed endpoints, at the requested native
-            // precision. Do not pass an empty interval through FloatBounds.
-            _box = NativeBox(n, I(typename I::LowerBoundType(one),
-                                 typename I::UpperBoundType(_zero)));
+            mark_empty();
             return;
         }
         Vector<Raw> d(n, _zero);
@@ -457,6 +575,12 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
             d[i] = neg(one);
             const Raw lower = neg(evaluate(d));
             d[i] = _zero;
+            // Contradictory certified coordinate bounds prove emptiness,
+            // even if neither individual direction established feasibility.
+            if (!_known_nonempty && lower > upper) {
+                mark_empty();
+                return;
+            }
             _box[i] = Arithmetic::interval(lower, upper);
         }
     }
@@ -470,7 +594,7 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         }
     }
 
-    /** @brief Evaluate support, handling the empty set before zero direction. */
+    /** @brief Evaluate upper evidence; zero is only an upper bound if emptiness is unknown. */
     Raw evaluate(const Vector<Raw>& direction) const {
         check_direction(direction);
         if (empty()) {
@@ -548,7 +672,7 @@ SupportFunctionSet<X> minkowski_sum(const SupportFunctionSet<X>& a, const Suppor
     }
     return S(a.dimension(), a._zero, [a, b](const Vector<typename S::Raw>& d) {
         return A::checked(X(a.evaluate(d)) + X(b.evaluate(d)));
-    });
+    }, a._known_nonempty && b._known_nonempty);
 }
 
 /** @brief Closed convex hull of two operands in the same arithmetic. */
@@ -568,7 +692,7 @@ SupportFunctionSet<X> convex_hull(const SupportFunctionSet<X>& a, const SupportF
         const auto first = a.evaluate(d);
         const auto second = b.evaluate(d);
         return first < second ? second : first;
-    });
+    }, a._known_nonempty || b._known_nonempty);
 }
 
 /** @brief Translate by a point displacement. */
@@ -583,7 +707,7 @@ SupportFunctionSet<X> translate(const SupportFunctionSet<X>& set, const Vector<t
     const Vector<X> offset(displacement);
     return S(set.dimension(), set._zero, [set, offset](const Vector<typename S::Raw>& d) {
         return A::checked(X(set.evaluate(d)) + dot(Vector<X>(d), offset));
-    });
+    }, set._known_nonempty);
 }
 
 /** @brief Exact rational image or convex hull of all interval matrix images.
@@ -606,7 +730,7 @@ SupportFunctionSet<X> linear_image(const Matrix<X>& matrix, const SupportFunctio
     const Matrix<X> transposed(transpose(matrix));
     return S(matrix.row_size(), set._zero, [transposed, set](const Vector<typename S::Raw>& d) {
         return set.transformed_support(transposed, d);
-    });
+    }, set._known_nonempty);
 }
 
 /** @brief Validated image under a matrix of exact point floats. */

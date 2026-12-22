@@ -373,6 +373,59 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_EXCEPTION(minkowski_sum(dempty, DPSet::empty_set(1u)));
     }
 
+    /** @brief Adapt a constrained DP source without confusing upper evidence with feasibility. */
+    template<class PR>
+    Void check_affine_adapter(PR precision) {
+        using S = SupportFunctionSet<FloatBounds<PR>>;
+        using F = typename S::Raw;
+        const F zero(0u, precision), one(1u, precision);
+        const auto domain = ExactBoxType::unit_box(2u);
+        const auto x = Affine<FloatDPBounds>::variables(2u, dp);
+        ValidatedAffineConstrainedImageSet source(domain, {x[0] + x[1], x[0] - x[1]});
+        const Vector<F> direction(2u, one);
+        const auto unconstrained = S::from_affine_constrained_image(source, precision, false);
+        ARIADNE_TESTING_PROVE(definitely(not unconstrained.is_empty()));
+        // Correlation: the support of the image is 2, not the box value 4.
+        ARIADNE_TESTING_PROVE(unconstrained.support_upper_bound(direction).raw() == F(2u, precision));
+
+        source.new_parameter_constraint(x[0] <= 0.0_x);
+        const auto relaxed = S::from_affine_constrained_image(source, precision, false);
+        const auto refined = S::from_affine_constrained_image(source, precision, true);
+        ARIADNE_TESTING_PROVE(!relaxed.empty());
+        ARIADNE_TESTING_PROVE(is_indeterminate(relaxed.is_empty()));
+        ARIADNE_TESTING_PROVE(relaxed.support_upper_bound(direction).raw() == F(2u, precision));
+        ARIADNE_TESTING_PROVE(refined.support_upper_bound(direction).raw() >= zero);
+        ARIADNE_TESTING_PROVE(refined.support_upper_bound(direction).raw() <= F(4u, precision));
+        ARIADNE_TESTING_PROVE(relaxed.support_upper_bound(Vector<F>(2u, zero)).raw() == zero);
+        ARIADNE_TESTING_PROVE(is_indeterminate(translate(relaxed, direction).is_empty()));
+        ARIADNE_TESTING_PROVE(is_indeterminate(minkowski_sum(relaxed, unconstrained).is_empty()));
+        ARIADNE_TESTING_PROVE(definitely(not convex_hull(relaxed, unconstrained).is_empty()));
+        ARIADNE_TESTING_PROVE(is_indeterminate(linear_image(Matrix<F>(1u, 2u, one), relaxed).is_empty()));
+        ARIADNE_TESTING_PROVE(minkowski_sum(relaxed, S::empty_set(2u, precision)).empty());
+
+        // The adapter owns the earlier source; mutation must not affect it.
+        source.new_parameter_constraint(x[0] <= -2.0_x);
+        const auto impossible = S::from_affine_constrained_image(source, precision, false);
+        ARIADNE_TESTING_PROVE(impossible.empty());
+        ARIADNE_TESTING_PROVE(definitely(impossible.is_empty()));
+        ARIADNE_TESTING_PROVE(impossible.support_upper_bound(direction).raw() < zero);
+        ARIADNE_TESTING_PROVE(relaxed.support_upper_bound(direction).raw() == F(2u, precision));
+
+        // A non-dyadic direction rounded at the caller's precision.
+        Vector<F> non_axis(2u, one);
+        non_axis[0u] = F(Rational(1) / Rational(3), down, precision);
+        const Rational expected = Rational(2) * max(abs(Rational(non_axis[0u])), Rational(1));
+        ARIADNE_TESTING_PROVE(Rational(unconstrained.support_upper_bound(non_axis).raw()) >= expected);
+        ARIADNE_TESTING_PROVE(Rational(unconstrained.support_upper_bound(non_axis).raw()) <
+                              Rational(3));
+    }
+
+    /** @brief Test both output precisions with the same DP affine source. */
+    Void test_affine_adapter() {
+        check_affine_adapter(dp);
+        check_affine_adapter(MultiplePrecision(80u));
+    }
+
     /** @brief Run the same certified arithmetic contract at both precisions. */
     Void test_validated_precisions() {
         check_validated_against_exact(dp);
@@ -392,5 +445,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_rational_support);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_validated_precisions);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_empty_sets);
+    ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_affine_adapter);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }
