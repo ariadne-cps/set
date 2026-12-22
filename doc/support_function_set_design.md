@@ -2,7 +2,7 @@
 
 Author: Luca Geretti
 
-Status: initial design and dependency audit, 2026-12-22. This document is the living design and implementation journal for the support-function representation in Ariadne Set. The first application is validated reachability of linear differential systems; the set representation remains independent of the dynamics.
+Status: initial design and dependency audit, 2026-12-22. This document is the living design and implementation journal for the support-function representation in Ariadne Set. Linear differential reachability motivates the representation, but this campaign is restricted to generic set representation and operations. No integrator, linear evolver, system, orbit or flowpipe implementation is in scope.
 
 ## Ownership
 
@@ -63,6 +63,10 @@ For exact M, h_{MX}(d) = h_X(M^T d). Even exact point-float inputs can produce a
 
 Use outward arithmetic throughout, or a proven interval-direction oracle. Reuse equivalent lower-level primitives. Define the semantics of interval matrix images explicitly, including loss of correlation.
 
+### Exact rational representation (design direction)
+
+For nonempty rational polytopes and rational directions, the support value is rational and can be evaluated exactly. Rational point matrices, translations, Minkowski sums, convex hulls and projections preserve rational polytopes. Reuse Polytope and Algebra's Rational arithmetic; do not duplicate geometric composition for exact and validated modes. A Rational specialization must return an exact Rational support value, whereas validated DP/MP evaluation returns a certified upper bound. These are distinct contracts. Not every compact convex set has rational support in rational directions (e.g. the Euclidean unit ball). The represented set is still a subset of real Euclidean space. Exact-to-validated adaptation must enclose the exact support without an uncertified rounding step. Existing geometric interface compatibility, template parameters and names must be verified before implementation. This design direction is not yet implemented.
+
 ## Composition and storage
 
 Provide immutable, value-semantic handles, with shared const nodes if useful. No dangling references. The exact support identities are:
@@ -79,7 +83,7 @@ Use a single shared implementation per operation. Native leaves and adapters reu
 
 Proposed files: include/set/support_function_set.hpp, src/support_function_set.cpp (if required), tests/test_support_function_set.cpp, umbrella registration, Python bindings and tutorial. Public names remain subject to API review.
 
-## Linear differential dynamics
+## Linear differential dynamics (motivation only; out of scope)
 
 For x' = A x + B u + b, fixed real A,B,b, t >= 0, nonempty compact convex X0,U and arbitrary measurable time-varying u in U,
 
@@ -97,8 +101,8 @@ Evolution assembles sets from Algebra certificates and appropriate Integration s
 2. Add generic composition and rigorous transformed directions. Test non-axis, non-dyadic, cancellation-heavy directions, singular and rectangular matrices, interval uncertainty, and independent rational references. Validate bounding_box, strict inside and separated.
 3. Reuse boxes, zonotopes, polytopes and constrained affine sets. Refactor the dual support kernel without changing its certificate or legacy projection behavior.
 4. Add finite template materialization and 2D adapters in their owning modules; verify outer inclusion after reduction. Profile repeated propagation, caching and memory growth.
-5. Connect validated fixed-time linear evolution. Test A=0, singleton input, singular/nilpotent and nonnormal A, rotation with nonsmooth box support, time-varying vs constant input, rounding failures and flowpipe vs endpoint. Review orbit Enclosure coupling before adapting it.
-6. Qualify DP/MP and Python parity where supported; add tutorials and benchmarks. Run Set and relevant downstream tests and format checks.
+5. Generalize the support representation to exact Rational and validated DP/MP using shared geometric operations and distinct numerical contracts. Qualify exact rational leaves and composition with independent exact references, then check validated support against rational reference values.
+6. Complete Python parity, tutorials, benchmarks and format checks. Run Set tests and downstream compatibility checks without implementing dynamics, integration, or evolution.
 
 ## Source conventions
 
@@ -121,3 +125,10 @@ Match the existing Ariadne Set file banner, GPL notice, copyright year, include 
 - Added lazy sum, hull, translation, and exact/interval linear image. Shared immutable evaluators own operand values; coordinate enclosures are cached at construction. Algebra's transpose, matrix-vector product and dot are reused. The pulled-back interval direction is anchored at its lower endpoints and corrected with the certified coordinate radii. Interval matrices denote the convex hull of all independent-entry matrix images.
 - Predicates initially use only coordinate enclosure certificates; no general directional separation search, overlap, empty-set representation or general support lower bound. DP-only public API follows the current DP Euclidean geometric interface; MP, Python, reduction, constrained support extraction and Evolution integration remain pending.
 - Registered the C++ implementation and test target, and added analytic tests for native support, negative values, zero direction, correlation, lazy ownership, compositions, singular/rectangular maps, interval uncertainty, exact rational rounding containment, overflow and strict geometric predicates. Source-level inspection only: no local checkout or compiler qualification available (GitHub DNS inaccessible in the execution environment). CI and formatting must be checked before declaring this increment qualified.
+
+### 2026-12-22 — resolve compiler name lookup conflicts
+
+- Previous implementation: [922ac81](https://github.com/ariadne-cps/set/commit/922ac8132d768a7fecbd3d86d8749a680bea5a5d). The supplied AppleClang release build log reports 15 errors in support_function_set.cpp from ambiguous lookup of Bounds and Upper: anonymous-namespace aliases collide with Ariadne's existing templates. Ubuntu/macOS/coverage/sanitizer runs also reported build failures; their detailed diagnostics were not available.
+- Remove those aliases from the implementation and use FloatDPBounds and FloatDPUpperBound directly. Remove the analogous Bounds alias from the test translation unit proactively. Public class aliases and signatures are unchanged; no numerical algorithms or test expectations are changed.
+- Correct campaign scope: generic support-function sets only, not linear dynamics integrators or evolvers. Record exact rational representation as a design direction, not implemented functionality.
+- Verified source substitutions against previous commit; compiler and regression qualification remain pending. Do not start the generic refactoring until the current build has been qualified.

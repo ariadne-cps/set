@@ -40,7 +40,6 @@ namespace {
 
 using R = SupportFunctionSet::Remainder;
 using Raw = SupportFunctionSet::Raw;
-using Bounds = SupportFunctionSet::Bounds;
 
 /** @brief Construct a point direction from integer coordinates. */
 Vector<Raw> direction(int x, int y) {
@@ -118,15 +117,15 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
     /** @brief Interval matrices and rounded pulled-back directions retain inclusion. */
     Void test_uncertainty_and_rounding() {
         const SupportFunctionSet initial(box(-1, 1, 0, 0));
-        Matrix<Bounds> uncertain(1u, 2u, Bounds(0u, dp));
-        uncertain[0u][0u] = Bounds(-1, 2, dp);
+        Matrix<FloatDPBounds> uncertain(1u, 2u, FloatDPBounds(0u, dp));
+        uncertain[0u][0u] = FloatDPBounds(-1, 2, dp);
         const auto interval = linear_image(uncertain, initial);
         ARIADNE_TESTING_PROVE(interval.support_upper_bound(Vector<Raw>(1u, Raw(1u, dp))).raw() >= Raw(2u, dp));
         ARIADNE_TESTING_PROVE(interval.support_upper_bound(Vector<Raw>(1u, Raw(-1, dp))).raw() >= Raw(2u, dp));
 
-        const Bounds factor = Bounds(1u, dp) + Bounds(Raw::eps(dp));
+        const FloatDPBounds factor = FloatDPBounds(1u, dp) + FloatDPBounds(Raw::eps(dp));
         const Raw f = factor.upper_raw();
-        const SupportFunctionSet point(R::from_bounds(Vector<Bounds>(1u, Bounds(f))));
+        const SupportFunctionSet point(R::from_bounds(Vector<FloatDPBounds>(1u, FloatDPBounds(f))));
         const auto image = linear_image(Matrix<Raw>(1u, 1u, f), point);
         const Vector<Raw> query(1u, f);
         // Compare with exact dyadic arithmetic, not another rounded bound.
@@ -135,8 +134,8 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         const Rational certified(ExactDouble(image.support_upper_bound(query).raw().get_d()));
         ARIADNE_TESTING_PROVE(certified >= reference);
 
-        const Bounds huge(Raw(ExactDouble(1e308), dp));
-        const SupportFunctionSet large(R::from_bounds(Vector<Bounds>(1u, huge)));
+        const FloatDPBounds huge(Raw(ExactDouble(1e308), dp));
+        const SupportFunctionSet large(R::from_bounds(Vector<FloatDPBounds>(1u, huge)));
         ARIADNE_TESTING_EXPECT_EXCEPTION(large.support_upper_bound(Vector<Raw>(1u, Raw(2u, dp))));
     }
 

@@ -37,20 +37,18 @@ namespace Ariadne {
 namespace {
 
 using Raw = SupportFunctionSet::Raw;
-using Bounds = SupportFunctionSet::Bounds;
-using Upper = SupportFunctionSet::Upper;
 
 // A numerical failure is explicit; never return a nonfinite certificate.
-void require_finite(const Bounds& value) {
+void require_finite(const FloatDPBounds& value) {
     if (!is_finite(value.lower_raw()) || !is_finite(value.upper_raw()) ||
         value.lower_raw() > value.upper_raw()) {
         throw std::overflow_error("SupportFunctionSet: nonfinite enclosure");
     }
 }
 
-Upper checked_upper(const Bounds& value) {
+FloatDPUpperBound checked_upper(const FloatDPBounds& value) {
     require_finite(value);
-    return Upper(value.upper_raw());
+    return FloatDPUpperBound(value.upper_raw());
 }
 
 void check_direction(const Vector<Raw>& direction, DimensionType dimension) {
@@ -63,21 +61,21 @@ void check_direction(const Vector<Raw>& direction, DimensionType dimension) {
 // Reuse the matrix/vector product and bound any rounding of M^T d.
 // The lower endpoint is an exact point direction; the coordinate box
 // bounds the error between that point and every direction in the interval.
-Upper transformed_support(const Matrix<Bounds>& transposed,
+FloatDPUpperBound transformed_support(const Matrix<FloatDPBounds>& transposed,
                           const SupportFunctionSet& set, const Vector<Raw>& direction) {
-    const Vector<Bounds> enclosed_direction(transposed * Vector<Bounds>(direction));
+    const Vector<FloatDPBounds> enclosed_direction(transposed * Vector<FloatDPBounds>(direction));
     Vector<Raw> point(set.dimension(), Raw(0u, dp));
     const auto box = set.bounding_box();
-    Bounds correction(0u, dp);
+    FloatDPBounds correction(0u, dp);
     for (SizeType i = 0u; i != set.dimension(); ++i) {
         const auto& component = enclosed_direction[i];
         require_finite(component);
         point[i] = component.lower_raw();
-        const Bounds coordinate(box[i].lower_bound().raw(), box[i].upper_bound().raw());
-        const Bounds radius = abs(coordinate);
-        correction += Bounds(radius.upper_raw()) * abs(component - Bounds(point.get(i)));
+        const FloatDPBounds coordinate(box[i].lower_bound().raw(), box[i].upper_bound().raw());
+        const FloatDPBounds radius = abs(coordinate);
+        correction += FloatDPBounds(radius.upper_raw()) * abs(component - FloatDPBounds(point.get(i)));
     }
-    return checked_upper(Bounds(set.support_upper_bound(point).raw()) + correction);
+    return checked_upper(FloatDPBounds(set.support_upper_bound(point).raw()) + correction);
 }
 
 } // namespace
@@ -103,7 +101,7 @@ SupportFunctionSet::SupportFunctionSet(DimensionType dimension, Evaluator evalua
         direction[i] = Raw(-1, dp);
         const Raw lower = neg(support_upper_bound(direction).raw());
         direction[i] = zero;
-        const Bounds enclosure(lower, upper);
+        const FloatDPBounds enclosure(lower, upper);
         require_finite(enclosure);
         _box[i] = make_interval(enclosure);
     }
@@ -124,9 +122,9 @@ SupportFunctionSet::Upper SupportFunctionSet::support_upper_bound(const Vector<R
         }
     }
     if (is_zero) {
-        return Upper(zero);
+        return FloatDPUpperBound(zero);
     }
-    const Upper result = (*_evaluate)(direction);
+    const FloatDPUpperBound result = (*_evaluate)(direction);
     if (!is_finite(result.raw())) {
         throw std::overflow_error("SupportFunctionSet: nonfinite support");
     }
@@ -158,41 +156,41 @@ OutputStream& SupportFunctionSet::_write(OutputStream& os) const {
 SupportFunctionSet minkowski_sum(const SupportFunctionSet& first, const SupportFunctionSet& second) {
     ARIADNE_PRECONDITION(first.dimension() == second.dimension());
     return SupportFunctionSet(first.dimension(), [first, second](const Vector<Raw>& direction) {
-        return checked_upper(Bounds(first.support_upper_bound(direction).raw()) +
-                             Bounds(second.support_upper_bound(direction).raw()));
+        return checked_upper(FloatDPBounds(first.support_upper_bound(direction).raw()) +
+                             FloatDPBounds(second.support_upper_bound(direction).raw()));
     });
 }
 
 SupportFunctionSet convex_hull(const SupportFunctionSet& first, const SupportFunctionSet& second) {
     ARIADNE_PRECONDITION(first.dimension() == second.dimension());
     return SupportFunctionSet(first.dimension(), [first, second](const Vector<Raw>& direction) {
-        const Upper a = first.support_upper_bound(direction);
-        const Upper b = second.support_upper_bound(direction);
+        const FloatDPUpperBound a = first.support_upper_bound(direction);
+        const FloatDPUpperBound b = second.support_upper_bound(direction);
         return a.raw() < b.raw() ? b : a;
     });
 }
 
 SupportFunctionSet translate(const SupportFunctionSet& set, const Vector<Raw>& displacement) {
     check_direction(displacement, set.dimension());
-    const Vector<Bounds> offset(displacement);
+    const Vector<FloatDPBounds> offset(displacement);
     return SupportFunctionSet(set.dimension(), [set, offset](const Vector<Raw>& direction) {
-        return checked_upper(Bounds(set.support_upper_bound(direction).raw()) +
-                             dot(Vector<Bounds>(direction), offset));
+        return checked_upper(FloatDPBounds(set.support_upper_bound(direction).raw()) +
+                             dot(Vector<FloatDPBounds>(direction), offset));
     });
 }
 
 SupportFunctionSet linear_image(const Matrix<Raw>& matrix, const SupportFunctionSet& set) {
-    return linear_image(Matrix<Bounds>(matrix), set);
+    return linear_image(Matrix<FloatDPBounds>(matrix), set);
 }
 
-SupportFunctionSet linear_image(const Matrix<Bounds>& matrix, const SupportFunctionSet& set) {
+SupportFunctionSet linear_image(const Matrix<FloatDPBounds>& matrix, const SupportFunctionSet& set) {
     ARIADNE_PRECONDITION(matrix.column_size() == set.dimension() && matrix.row_size() != 0u);
     for (SizeType i = 0u; i != matrix.row_size(); ++i) {
         for (SizeType j = 0u; j != matrix.column_size(); ++j) {
             require_finite(matrix[i][j]);
         }
     }
-    const Matrix<Bounds> transposed(transpose(matrix));
+    const Matrix<FloatDPBounds> transposed(transpose(matrix));
     return SupportFunctionSet(matrix.row_size(), [transposed, set](const Vector<Raw>& direction) {
         return transformed_support(transposed, set, direction);
     });
