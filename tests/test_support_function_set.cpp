@@ -38,8 +38,9 @@ using namespace Ariadne;
 
 namespace {
 
-using R = SupportFunctionSet::Remainder;
-using Raw = SupportFunctionSet::Raw;
+using DPSet = FloatDPValidatedSupportFunctionSet;
+using R = DPSet::NativeLeaf;
+using Raw = DPSet::Raw;
 
 /** @brief Construct a point direction from integer coordinates. */
 Vector<Raw> direction(int x, int y) {
@@ -63,7 +64,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
 
     /** @brief Negative support and correlation must survive the native adapter. */
     Void test_native_leaf() {
-        const SupportFunctionSet set(box(2, 4, -1, 1));
+        const DPSet set(box(2, 4, -1, 1));
         ARIADNE_TESTING_EXPECT_EQUAL(set.dimension(), 2u);
         ARIADNE_TESTING_PROVE(set.support_upper_bound(direction(-1, 0)).raw() == Raw(-2, dp));
         ARIADNE_TESTING_PROVE(set.support_upper_bound(direction(0, 0)).raw() == Raw(0u, dp));
@@ -71,7 +72,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
 
         const Matrix<Raw> generators(2u, 1u, Raw(3u, dp));
         const R remainder(direction(1, 0), generators, direction(0, 0));
-        const SupportFunctionSet correlated(remainder);
+        const DPSet correlated(remainder);
         ARIADNE_TESTING_PROVE(correlated.support_upper_bound(direction(1, -1)).raw() == Raw(1u, dp));
         ARIADNE_TESTING_PROVE(correlated.support_upper_bound(direction(1, 1)).raw() == Raw(7u, dp));
 
@@ -79,21 +80,21 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(enclosed[0u].lower_bound().raw() == Raw(-2, dp));
         ARIADNE_TESTING_PROVE(enclosed[1u].upper_bound().raw() == Raw(3u, dp));
 
-        std::unique_ptr<SupportFunctionSet> copy(correlated.clone());
+        std::unique_ptr<DPSet> copy(correlated.clone());
         ARIADNE_TESTING_PROVE(copy->support_upper_bound(direction(1, -1)).raw() == Raw(1u, dp));
         ARIADNE_TESTING_EXPECT_EXCEPTION(set.support_upper_bound(Vector<Raw>(1u, Raw(1u, dp))));
-        ARIADNE_TESTING_EXPECT_EXCEPTION(SupportFunctionSet(R(0u, dp)));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(DPSet(R(0u, dp)));
     }
 
     /** @brief Support identities hold in arbitrary directions after operands expire. */
     Void test_composition() {
-        const auto sum = minkowski_sum(SupportFunctionSet(box(-1, 1, 2, 3)),
-                                       SupportFunctionSet(box(3, 5, -2, 0)));
+        const auto sum = minkowski_sum(DPSet(box(-1, 1, 2, 3)),
+                                       DPSet(box(3, 5, -2, 0)));
         ARIADNE_TESTING_PROVE(sum.support_upper_bound(direction(2, -3)).raw() == Raw(12u, dp));
         const auto shifted = translate(sum, direction(-4, 1));
         ARIADNE_TESTING_PROVE(shifted.support_upper_bound(direction(2, -3)).raw() == Raw(1u, dp));
-        const auto hull = convex_hull(SupportFunctionSet(box(0, 0, 2, 2)),
-                                      SupportFunctionSet(box(2, 2, 0, 0)));
+        const auto hull = convex_hull(DPSet(box(0, 0, 2, 2)),
+                                      DPSet(box(2, 2, 0, 0)));
         ARIADNE_TESTING_PROVE(hull.support_upper_bound(direction(1, 1)).raw() == Raw(2u, dp));
         ARIADNE_TESTING_PROVE(hull.support_upper_bound(direction(-1, -1)).raw() == Raw(-2, dp));
         ARIADNE_TESTING_PROVE(hull.support_upper_bound(direction(3, -1)).raw() == Raw(6u, dp));
@@ -101,7 +102,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
 
     /** @brief Singular and rectangular maps preserve directional dependencies. */
     Void test_linear_images() {
-        const SupportFunctionSet square(box(-1, 1, -1, 1));
+        const DPSet square(box(-1, 1, -1, 1));
         const Matrix<Raw> singular(2u, 2u, Raw(1u, dp));
         const auto line = linear_image(singular, square);
         ARIADNE_TESTING_PROVE(line.support_upper_bound(direction(1, -1)).raw() == Raw(0u, dp));
@@ -116,7 +117,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
 
     /** @brief Interval matrices and rounded pulled-back directions retain inclusion. */
     Void test_uncertainty_and_rounding() {
-        const SupportFunctionSet initial(box(-1, 1, 0, 0));
+        const DPSet initial(box(-1, 1, 0, 0));
         Matrix<FloatDPBounds> uncertain(1u, 2u, FloatDPBounds(0u, dp));
         uncertain[0u][0u] = FloatDPBounds(-1, 2, dp);
         const auto interval = linear_image(uncertain, initial);
@@ -125,7 +126,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
 
         const FloatDPBounds factor = FloatDPBounds(1u, dp) + FloatDPBounds(Raw::eps(dp));
         const Raw f = factor.upper_raw();
-        const SupportFunctionSet point(R::from_bounds(Vector<FloatDPBounds>(1u, FloatDPBounds(f))));
+        const DPSet point(R::from_bounds(Vector<FloatDPBounds>(1u, FloatDPBounds(f))));
         const auto image = linear_image(Matrix<Raw>(1u, 1u, f), point);
         const Vector<Raw> query(1u, f);
         // Compare with exact dyadic arithmetic, not another rounded bound.
@@ -135,19 +136,96 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(certified >= reference);
 
         const FloatDPBounds huge(Raw(ExactDouble(1e308), dp));
-        const SupportFunctionSet large(R::from_bounds(Vector<FloatDPBounds>(1u, huge)));
+        const DPSet large(R::from_bounds(Vector<FloatDPBounds>(1u, huge)));
         ARIADNE_TESTING_EXPECT_EXCEPTION(large.support_upper_bound(Vector<Raw>(1u, Raw(2u, dp))));
     }
 
     /** @brief Only positive coordinate enclosure certificates are exposed. */
     Void test_geometric_predicates() {
-        const SupportFunctionSet set(box(-1, 1, -1, 1));
+        const DPSet set(box(-1, 1, -1, 1));
         ARIADNE_TESTING_PROVE(definitely(set.inside(box(-2, 2, -2, 2))));
         ARIADNE_TESTING_PROVE(!definitely(set.inside(box(-1, 1, -1, 1))));
         ARIADNE_TESTING_PROVE(definitely(set.separated(box(2, 3, 0, 1))));
         ARIADNE_TESTING_PROVE(!definitely(set.separated(box(1, 2, 0, 1))));
         ARIADNE_TESTING_EXPECT_EXCEPTION(set.inside(ExactBoxType::unit_box(1u)));
     }
+    /** @brief Exact non-dyadic rational supports and compositions. */
+    Void test_rational_support() {
+        using Q = Rational;
+        const Q third = Q(1) / Q(3);
+        Vector<Q> p(2u, Q(0));
+        p[0u] = third;
+        p[1u] = Q(2);
+        Vector<Q> q(2u, Q(0));
+        q[0u] = Q(2);
+        q[1u] = third;
+        const RationalSupportFunctionSet set(Polytope(2u, {RationalPoint(p), RationalPoint(q)}));
+        const Vector<Q> diagonal(2u, Q(1));
+        const Vector<Q> negative(2u, Q(-1));
+        const Q expected = Q(2) + third;
+        ARIADNE_TESTING_PROVE(set.support(diagonal) == expected);
+        ARIADNE_TESTING_PROVE(set.support(negative) == -expected);
+        ARIADNE_TESTING_PROVE(set.support(Vector<Q>(2u, Q(0))) == Q(0));
+        ARIADNE_TESTING_PROVE(set.native_bounding_box()[0u].lower_bound() == third);
+
+        const auto sum = minkowski_sum(set, set);
+        const auto translated = translate(sum, Vector<Q>(2u, -third));
+        ARIADNE_TESTING_PROVE(translated.support(diagonal) == Q(4));
+        const Matrix<Q> projection(1u, 2u, third);
+        const auto projected = linear_image(projection, set);
+        ARIADNE_TESTING_PROVE(projected.support(Vector<Q>(1u, Q(1))) == expected * third);
+
+        const RationalSupportFunctionSet singleton(RationalBox({
+            RationalInterval(Q(1), Q(1)), RationalInterval(Q(1), Q(1))}));
+        const auto hull = convex_hull(singleton, set);
+        ARIADNE_TESTING_PROVE(hull.support(diagonal) == expected);
+        ARIADNE_TESTING_PROVE(hull.support(negative) == Q(-2));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(RationalSupportFunctionSet(Polytope(2u)));
+
+        const auto dp_box = set.bounding_box();
+        ARIADNE_TESTING_PROVE(Q(dp_box[0u].lower_bound().raw()) <= third);
+        ARIADNE_TESTING_PROVE(Q(dp_box[0u].upper_bound().raw()) >= Q(2));
+    }
+
+    /** @brief Exact-to-validated adaptation and shared operations at DP and MP. */
+    template<class PR>
+    Void check_validated_against_exact(PR precision) {
+        using X = FloatBounds<PR>;
+        using S = SupportFunctionSet<X>;
+        using F = typename S::Raw;
+        const Rational third = Rational(1) / Rational(3);
+        const RationalSupportFunctionSet exact(RationalBox({
+            RationalInterval(third, Rational(2)),
+            RationalInterval(-third, third)}));
+        const S validated(exact, precision);
+        const Vector<F> direction(2u, F(1u, precision));
+        const Vector<Rational> rational_direction(2u, Rational(1));
+        const auto exact_image = linear_image(Matrix<Rational>(2u, 2u, Rational(2)), exact);
+        const auto image = linear_image(Matrix<F>(2u, 2u, F(2u, precision)), validated);
+        const auto sum = minkowski_sum(image, validated);
+        const auto exact_sum = minkowski_sum(exact_image, exact);
+        const Rational reference = exact_sum.support(rational_direction);
+        ARIADNE_TESTING_PROVE(Rational(sum.support_upper_bound(direction).raw()) >= reference);
+
+        const S native(box(-1, 1, -1, 1), precision);
+        const auto singular = linear_image(Matrix<F>(2u, 2u, F(1u, precision)), native);
+        Vector<F> difference(2u, F(1u, precision));
+        difference[1u] = F(-1, precision);
+        ARIADNE_TESTING_PROVE(singular.support_upper_bound(difference).raw() == F(0u, precision));
+
+        const auto native_box = validated.native_bounding_box();
+        ARIADNE_TESTING_PROVE(Rational(native_box[0u].lower_bound().raw()) <= third);
+        ARIADNE_TESTING_PROVE(Rational(native_box[0u].upper_bound().raw()) >= Rational(2));
+        const auto interface_box = validated.bounding_box();
+        ARIADNE_TESTING_PROVE(Rational(interface_box[0u].lower_bound().raw()) <= third);
+    }
+
+    /** @brief Run the same certified arithmetic contract at both precisions. */
+    Void test_validated_precisions() {
+        check_validated_against_exact(dp);
+        check_validated_against_exact(MultiplePrecision(80u));
+    }
+
 };
 
 int main(int argc, char** argv) {
@@ -157,5 +235,7 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_linear_images);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_uncertainty_and_rounding);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_geometric_predicates);
+    ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_rational_support);
+    ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_validated_precisions);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }

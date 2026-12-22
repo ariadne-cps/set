@@ -23,7 +23,7 @@
  */
 
 /** @file set/support_function_set.hpp
- *  @brief Compact convex sets represented by certified directional support.
+ *  @brief Exact and validated compact convex sets represented by directional support.
  */
 
 #ifndef ARIADNE_SUPPORT_FUNCTION_SET_HPP
@@ -31,97 +31,418 @@
 
 #include <functional>
 #include <memory>
+#include <ostream>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
 
 #include "geometry/affine_remainder.hpp"
 #include "geometry/set_interface.hpp"
+#include "set/polytope.hpp"
 
 namespace Ariadne {
 
-/** @brief Nonempty compact convex set with a certified upper support oracle.
- *
- *  The mathematical set is defined by the originating leaf and the
- *  geometric operations applied to it. An evaluation is a finite outward
- *  upper bound on its support, not necessarily an exact support value.
- *  Copies own immutable shared evaluators. Arbitrary point directions
- *  are supported; there is no fixed template of sampled directions.
- *
- *  This initial implementation uses double precision and exposes only
- *  upper geometric evidence, not the LocatedSet contract.
- */
-class SupportFunctionSet
-    : public ValidatedEuclideanCompactSetInterface {
-  public:
-    using Raw = FloatDP;
-    using Bounds = FloatDPBounds;
-    using Upper = FloatDPUpperBound;
-    using Remainder = AffineRemainder<DoublePrecision>;
+namespace Detail {
 
-    /** @brief Own a copy of the native affine-generator enclosure.
-     *  @pre The ambient dimension is positive.
-     */
-    explicit SupportFunctionSet(const Remainder& remainder);
+/** @brief Numerical policy for validated support evaluation with outward rounding. */
+template<class X>
+struct SupportArithmetic {
+    using Raw = typename X::RawType;
+    using PR = typename Raw::PrecisionType;
+    using Result = FloatUpperBound<PR>;
+    using NativeLeaf = AffineRemainder<PR>;
+    using NativeBox = typename NativeLeaf::BoxType;
+    static constexpr bool exact = false;
 
-    /** @brief Enclose a finite nonempty exact box using Geometry's native adapter. */
-    explicit SupportFunctionSet(const ExactBoxType& box);
+    static Raw zero(const NativeLeaf& leaf) { return Raw(0u, leaf.precision()); }
+    static Raw one(const Raw& z) { return Raw(1u, z.precision()); }
 
-    /** @brief Return the ambient dimension. */
-    DimensionType dimension() const override;
+    static void check_point(const Raw& x, const Raw& z) {
+        ARIADNE_PRECONDITION(x.precision() == z.precision() && is_finite(x));
+    }
 
-    /** @brief Evaluate a finite certified support upper bound.
-     *  @pre The direction has matching dimension and finite components.
-     *  @throws std::overflow_error If finite arithmetic cannot be certified.
-     */
-    Upper support_upper_bound(const Vector<Raw>& direction) const;
+    static void check_scalar(const X& x, const Raw& z) {
+        ARIADNE_PRECONDITION(x.precision() == z.precision());
+        checked(x);
+    }
 
-    /** @brief Return a certified coordinate enclosure. */
-    UpperBoxType bounding_box() const override;
+    static Raw checked(const X& x) {
+        if (!is_finite(x.lower_raw()) || !is_finite(x.upper_raw()) ||
+            x.lower_raw() > x.upper_raw()) {
+            throw std::overflow_error("SupportFunctionSet: nonfinite enclosure");
+        }
+        return x.upper_raw();
+    }
 
-    /** @brief Certify strict inclusion in the interior of a box. */
-    ValidatedLowerKleenean inside(const ExactBoxType& box) const override;
+    static typename NativeBox::IntervalType interval(const Raw& lower, const Raw& upper) {
+        const X enclosure(lower, upper);
+        checked(enclosure);
+        return make_interval(enclosure);
+    }
 
-    /** @brief Certify separation using the coordinate enclosure.
-     *  Failure to certify is not evidence of intersection.
-     */
-    ValidatedLowerKleenean separated(const ExactBoxType& box) const override;
-
-    /** @brief Return an independently owned handle with the same set semantics. */
-    SupportFunctionSet* clone() const override;
-
-    /** @brief Write a description of the set and its coordinate enclosure. */
-    OutputStream& _write(OutputStream& os) const override;
-
-    /** @brief Represent the Minkowski sum, with independent operands. */
-    friend SupportFunctionSet minkowski_sum(const SupportFunctionSet& first, const SupportFunctionSet& second);
-
-    /** @brief Represent the closed convex hull of two sets. */
-    friend SupportFunctionSet convex_hull(const SupportFunctionSet& first, const SupportFunctionSet& second);
-
-    /** @brief Translate by a finite point vector. */
-    friend SupportFunctionSet translate(const SupportFunctionSet& set, const Vector<Raw>& displacement);
-
-    /** @brief Represent the image under an exact point matrix. */
-    friend SupportFunctionSet linear_image(const Matrix<Raw>& matrix, const SupportFunctionSet& set);
-
-    /** @brief Represent the convex hull of images under an interval matrix family.
-     *  Each matrix entry ranges independently over its supplied interval.
-     */
-    friend SupportFunctionSet linear_image(const Matrix<Bounds>& matrix, const SupportFunctionSet& set);
-
-  private:
-    using Evaluator = std::function<Upper(const Vector<Raw>&)>;
-
-    /** @brief Construct from an internal certified evaluator and cache its coordinate bounds. */
-    SupportFunctionSet(DimensionType dimension, Evaluator evaluator);
-
-    std::shared_ptr<const Evaluator> _evaluate;
-    UpperBoxType _box;
+    static Raw lower(const typename NativeBox::IntervalType& i) { return i.lower_bound().raw(); }
+    static Raw upper(const typename NativeBox::IntervalType& i) { return i.upper_bound().raw(); }
+    static Raw leaf_support(const NativeLeaf& leaf, const Vector<Raw>& d) {
+        return leaf.support(d).raw();
+    }
 };
 
-SupportFunctionSet minkowski_sum(const SupportFunctionSet& first, const SupportFunctionSet& second);
-SupportFunctionSet convex_hull(const SupportFunctionSet& first, const SupportFunctionSet& second);
-SupportFunctionSet translate(const SupportFunctionSet& set, const Vector<FloatDP>& displacement);
-SupportFunctionSet linear_image(const Matrix<FloatDP>& matrix, const SupportFunctionSet& set);
-SupportFunctionSet linear_image(const Matrix<FloatDPBounds>& matrix, const SupportFunctionSet& set);
+/** @brief Exact rational arithmetic policy; no directed rounding or numerical inflation. */
+template<>
+struct SupportArithmetic<Rational> {
+    using Raw = Rational;
+    using Result = Rational;
+    using NativeLeaf = Polytope;
+    using NativeBox = RationalBox;
+    static constexpr bool exact = true;
+
+    static Raw zero(const NativeLeaf&) { return Raw(0); }
+    static Raw one(const Raw&) { return Raw(1); }
+
+    static void check_point(const Raw& x, const Raw&) {
+        ARIADNE_PRECONDITION(is_finite(x));
+    }
+
+    static void check_scalar(const Raw& x, const Raw& z) { check_point(x, z); }
+
+    static Raw checked(const Raw& x) {
+        if (!is_finite(x)) {
+            throw std::overflow_error("SupportFunctionSet: nonfinite rational");
+        }
+        return x;
+    }
+
+    static RationalInterval interval(const Raw& lower, const Raw& upper) {
+        ARIADNE_PRECONDITION(is_finite(lower) && is_finite(upper) && lower <= upper);
+        return RationalInterval(lower, upper);
+    }
+
+    static Raw lower(const RationalInterval& i) { return i.lower_bound(); }
+    static Raw upper(const RationalInterval& i) { return i.upper_bound(); }
+
+    static Raw leaf_support(const NativeLeaf& leaf, const Vector<Raw>& d) {
+        // A linear functional attains its maximum at a generating vertex.
+        Raw result = dot(d, leaf.vertex(0u).vector());
+        for (SizeType i = 1u; i != leaf.number_of_vertices(); ++i) {
+            const Raw candidate = dot(d, leaf.vertex(i).vector());
+            if (result < candidate) {
+                result = candidate;
+            }
+        }
+        return result;
+    }
+};
+
+} // namespace Detail
+
+template<class X> class SupportFunctionSet;
+template<class X> SupportFunctionSet<X> minkowski_sum(const SupportFunctionSet<X>&, const SupportFunctionSet<X>&);
+template<class X> SupportFunctionSet<X> convex_hull(const SupportFunctionSet<X>&, const SupportFunctionSet<X>&);
+template<class X> SupportFunctionSet<X> translate(const SupportFunctionSet<X>&, const Vector<typename SupportFunctionSet<X>::Raw>&);
+template<class X> SupportFunctionSet<X> linear_image(const Matrix<X>&, const SupportFunctionSet<X>&);
+
+/** @brief Nonempty compact convex set with exact or certified upper support.
+ *
+ *  X is Rational, FloatDPBounds or FloatMPBounds. The mathematical set is
+ *  defined by the originating leaf and geometric operations. Rational support
+ *  is exact; validated support is a finite outward upper bound. Copies own
+ *  immutable shared evaluators. Arbitrary point directions are supported.
+ *  Native coordinate bounds retain the arithmetic type; the existing
+ *  Euclidean compact-set interface exposes a DP outer box.
+ */
+template<class X>
+class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
+    static_assert(std::is_same_v<X, Rational> || std::is_same_v<X, FloatDPBounds> ||
+                  std::is_same_v<X, FloatMPBounds>);
+    using Arithmetic = Detail::SupportArithmetic<X>;
+
+  public:
+    using Raw = typename Arithmetic::Raw;
+    using Bounds = X;
+    using Upper = typename Arithmetic::Result;
+    using NativeLeaf = typename Arithmetic::NativeLeaf;
+    using NativeBox = typename Arithmetic::NativeBox;
+
+    /** @brief Own a native validated affine remainder, preserving its coordinate enclosure. */
+    explicit SupportFunctionSet(const NativeLeaf& leaf) requires (!Arithmetic::exact)
+        : _zero(Arithmetic::zero(leaf)),
+          _evaluate(std::make_shared<const Evaluator>(
+              [leaf](const Vector<Raw>& d) { return Arithmetic::leaf_support(leaf, d); })),
+          _box(leaf.bounding_box()) {
+        ARIADNE_PRECONDITION(leaf.dimension() != 0u);
+    }
+
+    /** @brief Own a nonempty finite rational vertex polytope. */
+    explicit SupportFunctionSet(const NativeLeaf& leaf) requires (Arithmetic::exact)
+        : SupportFunctionSet(leaf.dimension(), checked_polytope(leaf),
+                             [leaf](const Vector<Raw>& d) { return Arithmetic::leaf_support(leaf, d); }) {}
+
+    /** @brief Construct from a finite nonempty rational box without rounding. */
+    explicit SupportFunctionSet(const RationalBox& box) requires (Arithmetic::exact)
+        : SupportFunctionSet(box.dimension(), checked_rational_box(box),
+                             [box](const Vector<Raw>& d) {
+                                 Raw value(0);
+                                 for (SizeType i = 0u; i != d.size(); ++i) {
+                                     const Raw a = d[i] * box[i].lower_bound();
+                                     const Raw b = d[i] * box[i].upper_bound();
+                                     value += a < b ? b : a;
+                                 }
+                                 return value;
+                             }) {}
+
+    /** @brief Construct from an exact floating-point box at an explicit precision. */
+    template<class PR>
+    SupportFunctionSet(const ExactBoxType& box, PR precision)
+        requires (std::is_same_v<X, FloatBounds<PR>>)
+        : SupportFunctionSet(AffineRemainder<PR>::from_box(box, precision)) {}
+
+    /** @brief Construct from an exact box at double precision. */
+    explicit SupportFunctionSet(const ExactBoxType& box) requires (std::is_same_v<X, FloatDPBounds>)
+        : SupportFunctionSet(box, dp) {}
+
+    /** @brief Adapt an exact rational set by rounding its exact support outward on demand. */
+    template<class PR>
+    SupportFunctionSet(const SupportFunctionSet<Rational>& source, PR precision)
+        requires (std::is_same_v<X, FloatBounds<PR>>);
+
+    /** @brief Return the ambient dimension. */
+    DimensionType dimension() const override { return _box.dimension(); }
+
+    /** @brief Evaluate exact rational support. */
+    Raw support(const Vector<Raw>& direction) const requires (Arithmetic::exact) {
+        return evaluate(direction);
+    }
+
+    /** @brief Evaluate a finite certified support upper bound. */
+    Upper support_upper_bound(const Vector<Raw>& direction) const requires (!Arithmetic::exact) {
+        return Upper(evaluate(direction));
+    }
+
+    /** @brief Return native coordinate bounds without conversion to double precision. */
+    NativeBox native_bounding_box() const { return _box; }
+
+    /** @brief Convert coordinate bounds outward to the existing DP geometry contract.
+     *  Throws if no finite DP enclosure exists; native queries remain available.
+     */
+    UpperBoxType bounding_box() const override {
+        if constexpr (std::is_same_v<X, FloatDPBounds>) {
+            return _box;
+        } else {
+            UpperBoxType result(dimension());
+            for (SizeType i = 0u; i != dimension(); ++i) {
+                const FloatDP lo(Arithmetic::lower(_box[i]), down, dp);
+                const FloatDP hi(Arithmetic::upper(_box[i]), up, dp);
+                const FloatDPBounds enclosure(lo, hi);
+                Detail::SupportArithmetic<FloatDPBounds>::checked(enclosure);
+                result[i] = make_interval(enclosure);
+            }
+            return result;
+        }
+    }
+
+    /** @brief Certify strict inclusion in an exact box via coordinate bounds. */
+    ValidatedLowerKleenean inside(const ExactBoxType& box) const override {
+        ARIADNE_PRECONDITION(box.dimension() == dimension());
+        return widen(bounding_box()).inside(box);
+    }
+
+    /** @brief Certify separation via coordinate bounds; failure is inconclusive. */
+    ValidatedLowerKleenean separated(const ExactBoxType& box) const override {
+        ARIADNE_PRECONDITION(box.dimension() == dimension());
+        return widen(bounding_box()).separated(box);
+    }
+
+    /** @brief Return an independently owned handle with the same set semantics. */
+    SupportFunctionSet* clone() const override { return new SupportFunctionSet(*this); }
+
+    /** @brief Write the native coordinate enclosure. */
+    OutputStream& _write(OutputStream& os) const override {
+        return os << "SupportFunctionSet(dimension=" << dimension() << ", box=" << _box << ")";
+    }
+
+  private:
+    using Evaluator = std::function<Raw(const Vector<Raw>&)>;
+    Raw _zero;
+    std::shared_ptr<const Evaluator> _evaluate;
+    NativeBox _box;
+
+    /** @brief Validate a rational polytope before its evaluator is called. */
+    static Raw checked_polytope(const Polytope& leaf) requires (Arithmetic::exact) {
+        ARIADNE_PRECONDITION(leaf.dimension() != 0u && !leaf.empty());
+        for (const auto& vertex : leaf.vertices()) {
+            ARIADNE_PRECONDITION(vertex.dimension() == leaf.dimension());
+            for (SizeType i = 0u; i != vertex.dimension(); ++i) {
+                ARIADNE_PRECONDITION(is_finite(vertex[i]));
+            }
+        }
+        return Raw(0);
+    }
+
+    /** @brief Validate the finite ordered rational box endpoints. */
+    static Raw checked_rational_box(const RationalBox& box) requires (Arithmetic::exact) {
+        ARIADNE_PRECONDITION(box.dimension() != 0u);
+        for (SizeType i = 0u; i != box.dimension(); ++i) {
+            ARIADNE_PRECONDITION(is_finite(box[i].lower_bound()) &&
+                                 is_finite(box[i].upper_bound()) &&
+                                 box[i].lower_bound() <= box[i].upper_bound());
+        }
+        return Raw(0);
+    }
+
+    /** @brief Construct an internally certified evaluator and cache axis supports. */
+    SupportFunctionSet(DimensionType n, const Raw& zero, Evaluator evaluator)
+        : _zero(zero), _evaluate(std::make_shared<const Evaluator>(std::move(evaluator))),
+          _box(n, Arithmetic::interval(zero, zero)) {
+        ARIADNE_PRECONDITION(n != 0u);
+        const Raw one = Arithmetic::one(_zero);
+        Vector<Raw> d(n, _zero);
+        for (SizeType i = 0u; i != n; ++i) {
+            d[i] = one;
+            const Raw upper = evaluate(d);
+            d[i] = neg(one);
+            const Raw lower = neg(evaluate(d));
+            d[i] = _zero;
+            _box[i] = Arithmetic::interval(lower, upper);
+        }
+    }
+
+    /** @brief Check dimensions and all components, including working precision. */
+    void check_direction(const Vector<Raw>& direction) const {
+        ARIADNE_PRECONDITION(direction.size() == dimension());
+        Arithmetic::check_point(direction.zero_element(), _zero);
+        for (SizeType i = 0u; i != dimension(); ++i) {
+            Arithmetic::check_point(direction[i], _zero);
+        }
+    }
+
+    /** @brief Evaluate using the selected contract; zero support is exact. */
+    Raw evaluate(const Vector<Raw>& direction) const {
+        check_direction(direction);
+        bool is_zero = true;
+        for (SizeType i = 0u; i != dimension(); ++i) {
+            if (direction[i] != _zero) {
+                is_zero = false;
+                break;
+            }
+        }
+        if (is_zero) {
+            return _zero;
+        }
+        const Raw result = (*_evaluate)(direction);
+        if (!is_finite(result)) {
+            throw std::overflow_error("SupportFunctionSet: nonfinite support");
+        }
+        return result;
+    }
+
+    /** @brief Evaluate the pulled-back direction exactly or with a certified correction. */
+    Raw transformed_support(const Matrix<X>& transposed, const Vector<Raw>& d) const {
+        const Vector<X> q(transposed * Vector<X>(d));
+        if constexpr (Arithmetic::exact) {
+            return evaluate(q);
+        } else {
+            Vector<Raw> point(dimension(), _zero);
+            X correction(_zero);
+            for (SizeType i = 0u; i != dimension(); ++i) {
+                const auto& component = q[i];
+                Arithmetic::checked(component);
+                point[i] = component.lower_raw();
+                const X coordinate(Arithmetic::lower(_box[i]), Arithmetic::upper(_box[i]));
+                const X radius = abs(coordinate);
+                correction += X(radius.upper_raw()) * abs(component - X(point.get(i)));
+            }
+            return Arithmetic::checked(X(evaluate(point)) + correction);
+        }
+    }
+
+    template<class Y> friend SupportFunctionSet<Y> minkowski_sum(const SupportFunctionSet<Y>&, const SupportFunctionSet<Y>&);
+    template<class Y> friend SupportFunctionSet<Y> convex_hull(const SupportFunctionSet<Y>&, const SupportFunctionSet<Y>&);
+    template<class Y> friend SupportFunctionSet<Y> translate(const SupportFunctionSet<Y>&, const Vector<typename SupportFunctionSet<Y>::Raw>&);
+    template<class Y> friend SupportFunctionSet<Y> linear_image(const Matrix<Y>&, const SupportFunctionSet<Y>&);
+};
+
+using RationalSupportFunctionSet = SupportFunctionSet<Rational>;
+using FloatDPValidatedSupportFunctionSet = SupportFunctionSet<FloatDPBounds>;
+using FloatMPValidatedSupportFunctionSet = SupportFunctionSet<FloatMPBounds>;
+
+template<class X>
+template<class PR>
+SupportFunctionSet<X>::SupportFunctionSet(const RationalSupportFunctionSet& source, PR precision)
+    requires (std::is_same_v<X, FloatBounds<PR>>)
+    : SupportFunctionSet(source.dimension(), Raw(0u, precision),
+                         [source, precision](const Vector<Raw>& d) {
+                             Vector<Rational> exact(d.size(), Rational(0));
+                             for (SizeType i = 0u; i != d.size(); ++i) {
+                                 exact[i] = Rational(d[i]);
+                             }
+                             return Arithmetic::checked(X(source.support(exact), precision));
+                         }) {}
+
+/** @brief Minkowski sum, with independent operands in the same arithmetic. */
+template<class X>
+SupportFunctionSet<X> minkowski_sum(const SupportFunctionSet<X>& a, const SupportFunctionSet<X>& b) {
+    using S = SupportFunctionSet<X>;
+    using A = Detail::SupportArithmetic<X>;
+    ARIADNE_PRECONDITION(a.dimension() == b.dimension());
+    A::check_point(b._zero, a._zero);
+    return S(a.dimension(), a._zero, [a, b](const Vector<typename S::Raw>& d) {
+        return A::checked(X(a.evaluate(d)) + X(b.evaluate(d)));
+    });
+}
+
+/** @brief Closed convex hull of two operands in the same arithmetic. */
+template<class X>
+SupportFunctionSet<X> convex_hull(const SupportFunctionSet<X>& a, const SupportFunctionSet<X>& b) {
+    using S = SupportFunctionSet<X>;
+    using A = Detail::SupportArithmetic<X>;
+    ARIADNE_PRECONDITION(a.dimension() == b.dimension());
+    A::check_point(b._zero, a._zero);
+    return S(a.dimension(), a._zero, [a, b](const Vector<typename S::Raw>& d) {
+        const auto first = a.evaluate(d);
+        const auto second = b.evaluate(d);
+        return first < second ? second : first;
+    });
+}
+
+/** @brief Translate by a point displacement. */
+template<class X>
+SupportFunctionSet<X> translate(const SupportFunctionSet<X>& set, const Vector<typename SupportFunctionSet<X>::Raw>& displacement) {
+    using S = SupportFunctionSet<X>;
+    using A = Detail::SupportArithmetic<X>;
+    set.check_direction(displacement);
+    const Vector<X> offset(displacement);
+    return S(set.dimension(), set._zero, [set, offset](const Vector<typename S::Raw>& d) {
+        return A::checked(X(set.evaluate(d)) + dot(Vector<X>(d), offset));
+    });
+}
+
+/** @brief Exact rational image or convex hull of all interval matrix images.
+ *  Validated matrix entries range independently over the supplied intervals.
+ */
+template<class X>
+SupportFunctionSet<X> linear_image(const Matrix<X>& matrix, const SupportFunctionSet<X>& set) {
+    using S = SupportFunctionSet<X>;
+    using A = Detail::SupportArithmetic<X>;
+    ARIADNE_PRECONDITION(matrix.column_size() == set.dimension() && matrix.row_size() != 0u);
+    A::check_scalar(matrix.zero_element(), set._zero);
+    for (SizeType i = 0u; i != matrix.row_size(); ++i) {
+        for (SizeType j = 0u; j != matrix.column_size(); ++j) {
+            A::check_scalar(matrix[i][j], set._zero);
+        }
+    }
+    const Matrix<X> transposed(transpose(matrix));
+    return S(matrix.row_size(), set._zero, [transposed, set](const Vector<typename S::Raw>& d) {
+        return set.transformed_support(transposed, d);
+    });
+}
+
+/** @brief Validated image under a matrix of exact point floats. */
+template<class X>
+SupportFunctionSet<X> linear_image(const Matrix<typename SupportFunctionSet<X>::Raw>& matrix,
+                                   const SupportFunctionSet<X>& set)
+    requires (!std::is_same_v<X, Rational>) {
+    return linear_image(Matrix<X>(matrix), set);
+}
 
 } // namespace Ariadne
 
