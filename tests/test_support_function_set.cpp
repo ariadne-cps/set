@@ -388,7 +388,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         // Correlation: the support of the image is 2, not the box value 4.
         ARIADNE_TESTING_PROVE(unconstrained.support_upper_bound(direction).raw() == F(2u, precision));
 
-        source.new_parameter_constraint(x[0] <= 0.0_x);
+        source.new_parameter_constraint(x[0] <= FloatDPBounds(0u, dp));
         const auto relaxed = S::from_affine_constrained_image(source, precision, false);
         const auto refined = S::from_affine_constrained_image(source, precision, true);
         ARIADNE_TESTING_PROVE(!relaxed.empty());
@@ -404,7 +404,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(minkowski_sum(relaxed, S::empty_set(2u, precision)).empty());
 
         // The adapter owns the earlier source; mutation must not affect it.
-        source.new_parameter_constraint(x[0] <= -2.0_x);
+        source.new_parameter_constraint(x[0] <= FloatDPBounds(-2, dp));
         const auto impossible = S::from_affine_constrained_image(source, precision, false);
         ARIADNE_TESTING_PROVE(impossible.empty());
         ARIADNE_TESTING_PROVE(definitely(impossible.is_empty()));
