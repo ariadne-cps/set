@@ -664,6 +664,61 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_EXCEPTION(empty.outer_polytope({Vector<FloatMP>(2u, mu)}, 1u));
     }
 
+    /** @brief Direct H leaves preserve 3D correlations without active-basis enumeration. */
+    template<class S>
+    Void check_halfspace_leaf(const S& line, const typename S::Raw& zero,
+                              const typename S::Raw& one) {
+        using F = typename S::Raw;
+        Vector<F> first(3u, zero), second(3u, zero);
+        first[0u] = one;
+        first[1u] = -one;
+        second[0u] = one;
+        second[2u] = -one;
+        const std::vector<Vector<F>> cuts{first, Vector<F>(-first), second, Vector<F>(-second)};
+        const auto leaf = line.outer_halfspace_polytope(cuts);
+        ARIADNE_TESTING_PROVE(definitely(not leaf.is_empty()));
+        ARIADNE_TESTING_PROVE(leaf.support(Vector<Rational>(first)) == Rational(0));
+        ARIADNE_TESTING_PROVE(leaf.support(Vector<Rational>(3u, Rational(1))) == Rational(3));
+        const auto sum = minkowski_sum(line, line);
+        const auto reduced = sum.outer_halfspace_approximation(cuts);
+        const auto chain = minkowski_sum(sum, sum);
+        const auto budgeted = chain.outer_approximation_if_over_budget(2u, 2u, cuts);
+        const auto support = [](const S& s, const Vector<F>& v) -> Rational {
+            if constexpr (std::is_same_v<typename S::Bounds, Rational>) {
+                return s.support(v);
+            } else {
+                return Rational(s.support_upper_bound(v).raw());
+            }
+        };
+        ARIADNE_TESTING_PROVE(support(reduced, first) == Rational(0));
+        ARIADNE_TESTING_PROVE(support(reduced, Vector<F>(3u, one)) == Rational(6));
+        ARIADNE_TESTING_EXPECT_EQUAL(reduced.evaluation_complexity().node_visits, 1u);
+        ARIADNE_TESTING_EXPECT_EQUAL(budgeted.evaluation_complexity().node_visits, 1u);
+        ARIADNE_TESTING_PROVE(support(budgeted, first) == Rational(0));
+        ARIADNE_TESTING_PROVE(support(budgeted, Vector<F>(3u, one)) == Rational(12));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(line.outer_halfspace_polytope({Vector<F>(2u, one)}));
+    }
+
+    /** @brief Direct H materialization and budget policies at Rational, DP and MP. */
+    Void test_halfspace_leaf() {
+        const RationalZonotope qline(Vector<Rational>(3u, Rational(0)),
+                                    Matrix<Rational>(3u, 1u, Rational(1)));
+        check_halfspace_leaf(RationalSupportFunctionSet(qline), Rational(0), Rational(1));
+        const FloatDP dz(0u, dp), du(1u, dp);
+        const FloatDPValidatedZonotope dline(Vector<FloatDP>(3u, dz), Matrix<FloatDP>(3u, 1u, du));
+        check_halfspace_leaf(DPSet(dline), dz, du);
+        const MultiplePrecision precision(80u);
+        const FloatMP mz(0u, precision), mu(1u, precision);
+        const FloatMPValidatedZonotope mline(Vector<FloatMP>(3u, mz), Matrix<FloatMP>(3u, 1u, mu));
+        using M = FloatMPValidatedSupportFunctionSet;
+        check_halfspace_leaf(M(mline), mz, mu);
+
+        const auto empty = M::empty_set(3u, precision);
+        ARIADNE_TESTING_PROVE(definitely(empty.outer_halfspace_polytope({}).is_empty()));
+        ARIADNE_TESTING_PROVE(empty.outer_halfspace_approximation({}).empty());
+        ARIADNE_TESTING_EXPECT_EXCEPTION(empty.outer_halfspace_polytope({Vector<FloatMP>(2u, mu)}));
+    }
+
     /** @brief Run the same certified arithmetic contract at both precisions. */
     Void test_validated_precisions() {
         check_validated_against_exact(dp);
@@ -687,5 +742,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_materialization);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_complexity_budget);
     ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_full_materialization);
+    ARIADNE_TESTING_ADD_TEST(TestSupportFunctionSet, test_halfspace_leaf);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }

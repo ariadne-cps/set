@@ -70,17 +70,6 @@ inline SupportEvaluationComplexity support_composite_complexity(
             support_complexity_add(1u, support_complexity_add(a.node_visits, b.node_visits))};
 }
 
-/** @brief Exact support of a finite rational box in a rational direction. */
-inline Rational rational_box_support(const RationalBox& box, const Vector<Rational>& direction) {
-    Rational value(0);
-    for (SizeType i = 0u; i != direction.size(); ++i) {
-        const Rational a = direction[i] * box[i].lower_bound();
-        const Rational b = direction[i] * box[i].upper_bound();
-        value += a < b ? b : a;
-    }
-    return value;
-}
-
 /** @brief Numerical policy for validated support evaluation with outward rounding. */
 template<class X>
 struct SupportArithmetic {
@@ -364,6 +353,41 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         return from_affine_constrained_image(source, dp, attempt_simplex);
     }
 
+    /** @brief Construct from a bounded rational H-polytope without vertex enumeration.
+     *  Exact construction requires certified feasibility or emptiness; exact
+     *  support queries require matching primal/dual evidence.
+     */
+    static SupportFunctionSet from_halfspace_polytope(const RationalHalfspacePolytope& leaf)
+        requires (Arithmetic::exact) {
+        if (definitely(leaf.is_empty())) {
+            return empty_set(leaf.dimension());
+        }
+        if (!definitely(not leaf.is_empty())) {
+            throw std::runtime_error("Exact halfspace set has unresolved feasibility");
+        }
+        return SupportFunctionSet(leaf.dimension(), Raw(0),
+            [leaf](const Vector<Raw>& d) { return leaf.support(d); });
+    }
+
+    /** @brief Native validated adapter, allowing unknown feasibility and box fallback. */
+    template<class PR>
+    static SupportFunctionSet from_halfspace_polytope(const RationalHalfspacePolytope& leaf, PR precision)
+        requires (std::is_same_v<X, FloatBounds<PR>>) {
+        if (definitely(leaf.is_empty())) {
+            return empty_set(leaf.dimension(), precision);
+        }
+        return SupportFunctionSet(leaf.dimension(), Raw(0u, precision),
+            [leaf, precision](const Vector<Raw>& d) {
+                return Arithmetic::checked(X(leaf.support_upper_bound(Vector<Rational>(d)), precision));
+            }, definitely(not leaf.is_empty()));
+    }
+
+    /** @brief DP convenience adapter. */
+    static SupportFunctionSet from_halfspace_polytope(const RationalHalfspacePolytope& leaf)
+        requires (std::is_same_v<X, FloatDPBounds>) {
+        return from_halfspace_polytope(leaf, dp);
+    }
+
     /** @brief Whether this handle is known empty; false is not a nonemptiness certificate. */
     bool empty() const { return !_evaluate; }
 
@@ -399,7 +423,8 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     /** @brief Apply an explicit traversal budget, optionally retaining 2D correlations.
      *  Return this set unchanged while both estimates fit. Otherwise materialize
      *  an outer enclosure using the existing box or 2D polygon mechanism.
-     *  Nonempty directions select the polygon policy and require dimension two.
+     *  Nonempty directions select exact polygon clipping in 2D, or a
+     *  direct rational halfspace leaf in other dimensions.
      *  Validated materialized leaves need two evaluator levels (the native
      *  conversion and exact rational leaf); rational leaves need one.
      *  The budget limits the returned evaluator, not the work of constructing
@@ -411,7 +436,6 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         constexpr SizeType minimum = Arithmetic::exact ? 1u : 2u;
         ARIADNE_PRECONDITION(max_depth >= minimum && max_node_visits >= minimum);
         if (!directions.empty()) {
-            ARIADNE_PRECONDITION(dimension() == 2u);
             for (const auto& d: directions) {
                 check_direction(d);
             }
@@ -420,7 +444,11 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         if (complexity.depth <= max_depth && complexity.node_visits <= max_node_visits) {
             return *this;
         }
-        return directions.empty() ? outer_box_approximation() : outer_approximation_2d(directions);
+        if (directions.empty()) {
+            return outer_box_approximation();
+        }
+        return dimension() == 2u ? outer_approximation_2d(directions)
+                                 : outer_halfspace_approximation(directions);
     }
 
     /** @brief Return native coordinate bounds without conversion to double precision. */
@@ -487,31 +515,33 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
         if (empty()) {
             return Polytope(dimension());
         }
-        RationalBox bounds(dimension(), RationalInterval(Rational(0), Rational(0)));
-        for (SizeType i = 0u; i != dimension(); ++i) {
-            bounds[i] = RationalInterval(Rational(Arithmetic::lower(_box[i])),
-                                         Rational(Arithmetic::upper(_box[i])));
-        }
-        std::vector<RationalSupportHalfspace> cuts;
-        cuts.reserve(directions.size());
-        for (const auto& direction: directions) {
-            bool zero = true;
-            for (SizeType i = 0u; i != dimension(); ++i) {
-                if (direction[i] != _zero) {
-                    zero = false;
-                    break;
-                }
-            }
-            if (zero) {
-                continue;
-            }
-            try {
-                cuts.push_back({Vector<Rational>(direction), Rational(evaluate(direction))});
-            } catch (const std::overflow_error&) {
-                // A failed cut does not invalidate the coordinate enclosure.
-            }
-        }
+        const auto bounds = rational_coordinate_box();
+        const auto cuts = rational_support_cuts(directions);
         return certified_rational_support_polytope(bounds, cuts, max_bases);
+    }
+
+    /** @brief Materialize certified halfspaces without enumerating active bases. */
+    RationalHalfspacePolytope outer_halfspace_polytope(
+        const std::vector<Vector<Raw>>& directions) const {
+        for (const auto& d: directions) {
+            check_direction(d);
+        }
+        return RationalHalfspacePolytope(rational_coordinate_box(),
+            empty() ? std::vector<RationalSupportHalfspace>{} : rational_support_cuts(directions));
+    }
+
+    /** @brief Detach the lazy history into a bounded halfspace leaf.
+     *  Exact queries can throw if the solver cannot certify optimality;
+     *  validated queries retain sound coordinate fallback evidence.
+     */
+    SupportFunctionSet outer_halfspace_approximation(
+        const std::vector<Vector<Raw>>& directions) const {
+        const auto leaf = outer_halfspace_polytope(directions);
+        if constexpr (Arithmetic::exact) {
+            return from_halfspace_polytope(leaf);
+        } else {
+            return from_halfspace_polytope(leaf, _zero.precision());
+        }
     }
 
     /** @brief Detach the full-dimensional lazy history into a new outer polytope.
@@ -712,6 +742,41 @@ class SupportFunctionSet : public ValidatedEuclideanCompactSetInterface {
     NativeBox _box;
     bool _known_nonempty = true;
     SupportEvaluationComplexity _complexity{1u, 1u};
+
+    /** @brief Convert the cached native bounds exactly, including reversed empty intervals. */
+    RationalBox rational_coordinate_box() const {
+        RationalBox bounds(dimension(), RationalInterval(Rational(0), Rational(0)));
+        for (SizeType i = 0u; i != dimension(); ++i) {
+            bounds[i] = RationalInterval(Rational(Arithmetic::lower(_box[i])),
+                                         Rational(Arithmetic::upper(_box[i])));
+        }
+        return bounds;
+    }
+
+    /** @brief Generate finite certified cuts for either H or V materialization. */
+    std::vector<RationalSupportHalfspace> rational_support_cuts(
+        const std::vector<Vector<Raw>>& directions) const {
+        std::vector<RationalSupportHalfspace> cuts;
+        cuts.reserve(directions.size());
+        for (const auto& direction: directions) {
+            bool zero = true;
+            for (SizeType i = 0u; i != dimension(); ++i) {
+                if (direction[i] != _zero) {
+                    zero = false;
+                    break;
+                }
+            }
+            if (zero) {
+                continue;
+            }
+            try {
+                cuts.push_back({Vector<Rational>(direction), Rational(evaluate(direction))});
+            } catch (const std::overflow_error&) {
+                // A failed cut does not invalidate the coordinate enclosure.
+            }
+        }
+        return cuts;
+    }
 
     /** @brief Adapt a newly materialized rational enclosure, without the source history. */
     SupportFunctionSet from_rational_enclosure(const SupportFunctionSet<Rational>& enclosure) const {

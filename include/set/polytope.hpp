@@ -31,6 +31,7 @@
 #define ARIADNE_POLYTOPE_HPP
 
 #include <array>
+#include <optional>
 #include <vector>
 
 #include "geometry/box.hpp"
@@ -131,6 +132,58 @@ Polytope certified_rational_support_polygon_2d(
 struct RationalSupportHalfspace {
     Vector<Rational> normal;
     Rational upper;
+};
+
+namespace Detail {
+/** @brief Exact support of a finite ordered rational box in a matching rational direction. */
+Rational rational_box_support(const RationalBox& box, const Vector<Rational>& direction);
+} // namespace Detail
+
+/** @brief Bounded exact H-polytope, stored without enumerating vertices.
+ *
+ *  Represents the intersection of a finite rational box and rational
+ *  halfspaces. Exact primal/dual evidence is checked independently of
+ *  the existing simplex solver. An unsuccessful optimization never
+ *  manufactures an exact support value or a feasibility conclusion.
+ */
+class RationalHalfspacePolytope {
+  public:
+    /** @brief Own finite box bounds and halfspaces and certify feasibility when possible. */
+    RationalHalfspacePolytope(const RationalBox& bounds,
+                              const std::vector<RationalSupportHalfspace>& halfspaces);
+
+    /** @brief Ambient dimension, including for empty intersections. */
+    DimensionType dimension() const { return _bounds.dimension(); }
+    /** @brief Original enclosing coordinate box, not necessarily tight. */
+    const RationalBox& enclosing_box() const { return _bounds; }
+    /** @brief Stored halfspaces; coordinate bounds are implicit. */
+    const std::vector<RationalSupportHalfspace>& halfspaces() const { return _halfspaces; }
+    /** @brief Validated emptiness, which may remain indeterminate. */
+    ValidatedKleenean is_empty() const { return _empty; }
+
+    /** @brief Exact support, or -infinity for certified emptiness.
+     *  Throws if matching primal and dual certificates cannot be obtained.
+     */
+    Rational support(const Vector<Rational>& direction) const;
+
+    /** @brief Certified upper support, falling back to the enclosing box.
+     *  Returns -infinity only for independently certified emptiness.
+     */
+    Rational support_upper_bound(const Vector<Rational>& direction) const;
+
+  private:
+    RationalBox _bounds;
+    std::vector<RationalSupportHalfspace> _halfspaces;
+    ValidatedKleenean _empty = indeterminate;
+
+    /** @brief Verified upper bound and optional attained objective value. */
+    struct Evidence {
+        Rational upper;
+        std::optional<Rational> attained;
+    };
+
+    /** @brief Produce and verify directional primal and dual evidence. */
+    Evidence evaluate(const Vector<Rational>& direction) const;
 };
 
 /** @brief Enumerate the vertices of a finite rational box intersected with halfspaces.

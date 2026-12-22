@@ -39,6 +39,7 @@
 #include "algebra/matrix.hpp"
 #include "algebra/vector.hpp"
 #include "numeric/builtin.hpp"
+#include "linear-programming/linear_simplex_algorithm.hpp"
 
 namespace Ariadne {
 namespace {
@@ -280,26 +281,39 @@ Polytope certified_rational_support_polygon_2d(
     return result;
 }
 
-Polytope certified_rational_support_polytope(
-    const RationalBox& bounds,
-    const std::vector<RationalSupportHalfspace>& halfspaces,
-    SizeType max_bases) {
-    using Q = Rational;
-    const Q zero(0), one(1);
+namespace Detail {
+
+Rational rational_box_support(const RationalBox& box, const Vector<Rational>& direction) {
+    Rational value(0);
+    for (SizeType i = 0u; i != direction.size(); ++i) {
+        const Rational a = direction[i] * box[i].lower_bound();
+        const Rational b = direction[i] * box[i].upper_bound();
+        value += a < b ? b : a;
+    }
+    return value;
+}
+
+} // namespace Detail
+
+namespace {
+
+/** @brief Validate a bounded H-representation; reversed finite bounds are empty. */
+bool validate_halfspaces(const RationalBox& bounds,
+                         const std::vector<RationalSupportHalfspace>& cuts) {
     const SizeType n = bounds.dimension();
-    if (n == 0u || max_bases == 0u) {
-        throw std::invalid_argument("Support polytope requires positive dimension and basis budget");
+    if (n == 0u) {
+        throw std::invalid_argument("Support halfspaces require positive dimension");
     }
     bool empty = false;
     for (SizeType i = 0u; i != n; ++i) {
         if (!is_finite(bounds[i].lower_bound()) || !is_finite(bounds[i].upper_bound())) {
-            throw std::invalid_argument("Support polytope requires finite bounds");
+            throw std::invalid_argument("Support halfspaces require finite bounds");
         }
         if (bounds[i].lower_bound() > bounds[i].upper_bound()) {
             empty = true;
         }
     }
-    for (const auto& cut: halfspaces) {
+    for (const auto& cut: cuts) {
         if (cut.normal.size() != n || !is_finite(cut.upper)) {
             throw std::invalid_argument("Invalid support halfspace dimension or bound");
         }
@@ -309,6 +323,246 @@ Polytope certified_rational_support_polytope(
             }
         }
     }
+    return empty;
+}
+
+/** @brief Bounded equality form G*x+s=h with a full-rank slack basis.
+ *
+ *  All state is local to one query; the stored polytope is immutable.
+ *  Existing simplex routines produce candidates, not trusted certificates.
+ */
+struct HalfspaceLP {
+    using Q = Rational;
+    SizeType n;
+    SizeType m;
+    SizeType total;
+    Matrix<Q> A;
+    Vector<Q> rhs;
+    Vector<Q> lower;
+    Vector<Q> upper;
+    Array<Slackness> types;
+    Array<SizeType> permutation;
+    Matrix<Q> inverse_basis;
+
+    /** @brief Guard allocations before constructing dense equality data. */
+    static SizeType checked_total(SizeType n, SizeType m) {
+        const SizeType limit = std::numeric_limits<SizeType>::max();
+        if (m > limit - n || (m != 0u && n + m > limit / m)) {
+            throw std::length_error("Support halfspace LP too large");
+        }
+        return n + m;
+    }
+
+    HalfspaceLP(const RationalBox& box, const std::vector<RationalSupportHalfspace>& cuts)
+        : n(box.dimension()), m(cuts.size()), total(checked_total(n, m)),
+          A(m, total, Q(0)), rhs(m, Q(0)), lower(total, Q(0)), upper(total, Q(0)),
+          types(total), permutation(total), inverse_basis(m, m, Q(0)) {
+        for (SizeType j = 0u; j != n; ++j) {
+            lower[j] = box[j].lower_bound();
+            upper[j] = box[j].upper_bound();
+            types[j] = Slackness::LOWER;
+            permutation[m + j] = j;
+        }
+        for (SizeType i = 0u; i != m; ++i) {
+            const auto& cut = cuts[i];
+            rhs[i] = cut.upper;
+            for (SizeType j = 0u; j != n; ++j) {
+                A[i][j] = cut.normal[j];
+            }
+            A[i][n + i] = Q(1);
+            // s=h-Gx; use a finite upper bound containing all feasible slacks.
+            const Q slack = cut.upper + Detail::rational_box_support(box, Vector<Q>(-cut.normal));
+            upper[n + i] = slack > Q(0) ? slack : Q(0);
+            types[n + i] = Slackness::BASIS;
+            permutation[i] = n + i;
+            inverse_basis[i][i] = Q(1);
+        }
+    }
+
+    /** @brief Verify a full equality-form primal witness exactly. */
+    bool feasible_point(const Vector<Q>& x) const {
+        if (x.size() != total) {
+            return false;
+        }
+        for (SizeType j = 0u; j != total; ++j) {
+            if (!is_finite(x[j]) || x[j] < lower[j] || x[j] > upper[j]) {
+                return false;
+            }
+        }
+        const Vector<Q> image(A * x);
+        for (SizeType i = 0u; i != m; ++i) {
+            if (image[i] != rhs[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** @brief For any multiplier y, bound max objective*z under A*z=rhs. */
+    std::optional<Q> dual_upper(const Vector<Q>& objective, const Vector<Q>& y) const {
+        if (y.size() != m) {
+            return std::nullopt;
+        }
+        for (SizeType i = 0u; i != m; ++i) {
+            if (!is_finite(y[i])) {
+                return std::nullopt;
+            }
+        }
+        const Vector<Q> residual(objective - transpose(A) * y);
+        Q upper_value = dot(y, rhs);
+        for (SizeType j = 0u; j != total; ++j) {
+            const Q a = residual[j] * lower[j];
+            const Q b = residual[j] * upper[j];
+            upper_value += a < b ? b : a;
+        }
+        return upper_value;
+    }
+
+    /** @brief Run existing feasibility solver and check either certificate. */
+    ValidatedKleenean is_empty(Vector<Q>& x) {
+        Vector<Q> y(m, Q(0));
+        const RationalLinearSimplexSolver solver;
+        // A solver return flag is not an emptiness or existence certificate.
+        solver.hotstarted_feasible(lower, upper, A, rhs, types, permutation, inverse_basis, x, y);
+        if (feasible_point(x)) {
+            return false;
+        }
+        const Vector<Q> zero(total, Q(0));
+        for (const auto& multiplier: {y, Vector<Q>(-y)}) {
+            const auto certificate = dual_upper(zero, multiplier);
+            if (certificate && *certificate < Q(0)) {
+                return true;
+            }
+        }
+        return indeterminate;
+    }
+
+    /** @brief Candidate maximizer and multiplier from the existing minimizer. */
+    Vector<Q> maximize(const Vector<Q>& objective, Vector<Q>& y) {
+        const RationalLinearSimplexSolver solver;
+        const Vector<Q> cost(-objective);
+        const Vector<Q> x = solver.hotstarted_minimise(
+            cost, lower, upper, A, rhs, types, permutation, inverse_basis);
+        Vector<Q> basic_objective(m, Q(0));
+        for (SizeType i = 0u; i != m; ++i) {
+            if (permutation[i] >= total) {
+                throw std::runtime_error("Invalid support LP basis");
+            }
+            basic_objective[i] = objective[permutation[i]];
+        }
+        y = Vector<Q>(transpose(inverse_basis) * basic_objective);
+        return x;
+    }
+};
+
+} // namespace
+
+RationalHalfspacePolytope::RationalHalfspacePolytope(
+    const RationalBox& bounds, const std::vector<RationalSupportHalfspace>& halfspaces)
+    : _bounds(bounds), _halfspaces(halfspaces) {
+    if (validate_halfspaces(bounds, halfspaces)) {
+        _empty = true;
+        return;
+    }
+    // Individual impossible cuts give exact emptiness certificates.
+    // Drop redundant cuts from the LP to avoid zero-slack tautologies.
+    std::vector<RationalSupportHalfspace> relevant;
+    relevant.reserve(halfspaces.size());
+    for (const auto& cut: halfspaces) {
+        if (cut.upper < -Detail::rational_box_support(bounds, Vector<Rational>(-cut.normal))) {
+            _empty = true;
+            return;
+        }
+        if (cut.upper < Detail::rational_box_support(bounds, cut.normal)) {
+            relevant.push_back(cut);
+        }
+    }
+    _halfspaces.swap(relevant);
+    if (_halfspaces.empty()) {
+        _empty = false;
+        return;
+    }
+    HalfspaceLP lp(_bounds, _halfspaces);
+    Vector<Rational> witness(lp.total, Rational(0));
+    try {
+        _empty = lp.is_empty(witness);
+    } catch (const std::exception&) {
+        _empty = indeterminate;
+    }
+}
+
+RationalHalfspacePolytope::Evidence RationalHalfspacePolytope::evaluate(
+    const Vector<Rational>& direction) const {
+    using Q = Rational;
+    if (direction.size() != dimension()) {
+        throw std::invalid_argument("Support halfspace direction dimension mismatch");
+    }
+    for (SizeType i = 0u; i != dimension(); ++i) {
+        if (!is_finite(direction[i])) {
+            throw std::invalid_argument("Nonfinite support halfspace direction");
+        }
+    }
+    if (definitely(_empty)) {
+        const Q negative_infinity = -Q::inf();
+        return {negative_infinity, negative_infinity};
+    }
+    Evidence evidence{Detail::rational_box_support(_bounds, direction), std::nullopt};
+    if (_halfspaces.empty()) {
+        evidence.attained = evidence.upper;
+        return evidence;
+    }
+    HalfspaceLP lp(_bounds, _halfspaces);
+    Vector<Q> objective(lp.total, Q(0));
+    for (SizeType i = 0u; i != dimension(); ++i) {
+        objective[i] = direction[i];
+    }
+    Vector<Q> witness(lp.total, Q(0));
+    try {
+        if (!definitely(not lp.is_empty(witness))) {
+            return evidence;
+        }
+        evidence.attained = dot(objective, witness);
+        Vector<Q> y(lp.m, Q(0));
+        const auto candidate = lp.maximize(objective, y);
+        if (lp.feasible_point(candidate)) {
+            const Q value = dot(objective, candidate);
+            if (value > *evidence.attained) {
+                evidence.attained = value;
+            }
+        }
+        const auto certified = lp.dual_upper(objective, y);
+        if (certified && *certified < evidence.upper) {
+            evidence.upper = *certified;
+        }
+    } catch (const std::exception&) {
+        // Preserve the certified box bound and any prior verified witness.
+    }
+    return evidence;
+}
+
+Rational RationalHalfspacePolytope::support(const Vector<Rational>& direction) const {
+    const auto evidence = evaluate(direction);
+    if (!evidence.attained || *evidence.attained != evidence.upper) {
+        throw std::runtime_error("Exact halfspace support lacks matching primal and dual evidence");
+    }
+    return evidence.upper;
+}
+
+Rational RationalHalfspacePolytope::support_upper_bound(const Vector<Rational>& direction) const {
+    return evaluate(direction).upper;
+}
+
+Polytope certified_rational_support_polytope(
+    const RationalBox& bounds,
+    const std::vector<RationalSupportHalfspace>& halfspaces,
+    SizeType max_bases) {
+    using Q = Rational;
+    const Q zero(0), one(1);
+    const SizeType n = bounds.dimension();
+    if (max_bases == 0u) {
+        throw std::invalid_argument("Support polytope requires positive basis budget");
+    }
+    const bool empty = validate_halfspaces(bounds, halfspaces);
     Polytope result(n);
     if (empty) {
         return result;

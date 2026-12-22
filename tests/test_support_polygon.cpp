@@ -200,6 +200,55 @@ class TestSupportPolygon : public Ariadne::Testing::ContextFixture {
             bounds, {{normal, Rational::inf()}}, 56u));
     }
 
+    /** @brief Cross-check LP support against the independent exact active-basis reference. */
+    Void test_direct_halfspace_support() {
+        const Rational zero(0), one(1), third = one / Rational(3);
+        const RationalBox bounds(3u, RationalInterval(zero, one));
+        const Vector<Rational> normal(3u, one);
+        const std::vector<RationalSupportHalfspace> cuts{{normal, third}};
+        const RationalHalfspacePolytope direct(bounds, cuts);
+        const auto reference = certified_rational_support_polytope(bounds, cuts, 35u);
+        ARIADNE_TESTING_PROVE(definitely(not direct.is_empty()));
+        for (int i = -1; i <= 1; ++i) {
+            for (int j = -1; j <= 1; ++j) {
+                Vector<Rational> d(3u, Rational(j));
+                d[0u] = Rational(i);
+                d[2u] = third;
+                Rational expected = dot(d, reference.vertex(0u).vector());
+                for (const auto& p: reference.vertices()) {
+                    const Rational v = dot(d, p.vector());
+                    if (v > expected) {
+                        expected = v;
+                    }
+                }
+                ARIADNE_TESTING_PROVE(direct.support(d) == expected);
+                ARIADNE_TESTING_PROVE(direct.support_upper_bound(d) == expected);
+            }
+        }
+        const RationalHalfspacePolytope plane(bounds, {{normal, third},
+            {Vector<Rational>(-normal), -third}});
+        ARIADNE_TESTING_PROVE(definitely(not plane.is_empty()));
+        ARIADNE_TESTING_PROVE(plane.support(normal) == third);
+        ARIADNE_TESTING_PROVE(plane.support(Vector<Rational>(-normal)) == -third);
+        const RationalHalfspacePolytope impossible(bounds, {{normal, -one}});
+        ARIADNE_TESTING_PROVE(definitely(impossible.is_empty()));
+        ARIADNE_TESTING_PROVE(impossible.support(normal) == -Rational::inf());
+
+        // Joint contradiction, neither individual halfspace is impossible.
+        const RationalHalfspacePolytope contradictory(bounds, {{normal, third},
+            {Vector<Rational>(-normal), -one}});
+        ARIADNE_TESTING_PROVE(definitely(contradictory.is_empty()));
+        ARIADNE_TESTING_EXPECT_EXCEPTION(direct.support(Vector<Rational>(2u, one)));
+
+        // No H-to-V enumeration even for a 12D box truncated by a simplex cut.
+        const RationalBox large_box(12u, RationalInterval(zero, one));
+        const Vector<Rational> large_normal(12u, one);
+        const RationalHalfspacePolytope large(large_box, {{large_normal, third}});
+        ARIADNE_TESTING_PROVE(large.support(large_normal) == third);
+        ARIADNE_TESTING_EXPECT_EXCEPTION(certified_rational_support_polytope(
+            large_box, {{large_normal, third}}, 1000u));
+    }
+
     Void test_invalid_inputs_and_zero_cuts() {
         const std::vector<CertifiedSupportHalfplane2d> none;
         const auto box = certified_support_polygon_2d({-2.0, 2.0, -3.0, 3.0}, none);
@@ -222,5 +271,6 @@ int main(int argc, char** argv) {
     ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_invalid_inputs_and_zero_cuts);
     ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_rational_coefficients);
     ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_full_dimensional_halfspaces);
+    ARIADNE_TESTING_ADD_TEST(TestSupportPolygon, test_direct_halfspace_support);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);
 }
