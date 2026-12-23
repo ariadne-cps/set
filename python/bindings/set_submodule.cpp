@@ -476,6 +476,8 @@ void export_list_set(pybind11::module& module) {
     box_list_class.def("__len__", &SetOfBoxes::size);
     box_list_class.def("__str__", &__cstr__<SetOfBoxes>);
 }
+void zonotope_submodule(pybind11::module& module);
+
 void set_submodule(pybind11::module& module) {
     export_list_set(module);
     export_set_interface(module);
@@ -483,4 +485,5 @@ void set_submodule(pybind11::module& module) {
     export_affine_set(module);
     export_constraint_set(module);
     export_constrained_image_set(module);
+    zonotope_submodule(module);
 }

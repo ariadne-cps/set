@@ -72,3 +72,76 @@ def test_interpolated_curve_python_constructor_and_insert():
     assert trajectory.size() == 2
     assert trajectory.dimension() == 2
     assert trajectory.bounding_box().dimension() == 2
+
+
+def test_rational_zonotope():
+    third = Rational(1) / Rational(3)
+    centre = RationalVector(2, third)
+    generators = RationalMatrix(2, 1, Rational(1))
+    direction = RationalVector([Rational(1), Rational(-1)])
+    z = RationalZonotope(centre, generators)
+    assert isinstance(z, ValidatedCompactSet)
+    assert z.dimension() == 2
+    assert z.number_of_generators() == 1
+    assert z.support(direction) == Rational(0)
+    assert definitely(z.contains(centre))
+    assert definitely(z.intersects(z))
+    assert z.native_bounding_box().dimension() == 2
+
+    detached = z.generators()
+    detached[0, 0] = Rational(7)
+    assert z.generators()[0, 0] == Rational(1)
+    reduced = RationalZonotope(z)
+    reduced.reduce(0)
+    assert reduced.number_of_generators() == 0
+    assert reduced.support(direction) == Rational(2)
+    assert z.number_of_generators() == 1
+    assert minkowski_sum(z, z).support(direction) == Rational(0)
+    offset = RationalVector([third, Rational(0)])
+    assert translate(z, offset).support(direction) == third
+    identity = RationalMatrix.identity(2)
+    assert linear_image(identity, z).support(direction) == Rational(0)
+    assert affine_image(identity, offset, z).support(direction) == third
+    box = RationalBox([RationalInterval(-third, third), RationalInterval(-third, third)])
+    assert RationalZonotope(box).support(direction) == third + third
+
+
+def test_validated_zonotope_dp_mp():
+    import pyariadne_set as ar
+
+    dp = DoublePrecision()
+    unit = FloatDP(1, dp)
+    box = FloatDPExactBox([(-unit, unit), (-unit, unit)])
+    for precision, prefix in ((dp, "FloatDP"), (MultiplePrecision(80), "FloatMP")):
+        cls = getattr(ar, prefix + "ValidatedZonotope")
+        raw = getattr(ar, prefix)
+        vector = getattr(ar, prefix + "Vector")
+        matrix = getattr(ar, prefix + "Matrix")
+        bounds_matrix = getattr(ar, prefix + "BoundsMatrix")
+        zero = raw(0, precision)
+        one = raw(1, precision)
+        centre = vector(2, zero)
+        generators = matrix(2, 1, one)
+        direction = vector(2, one)
+        direction[1] = -one
+        z = cls(centre, generators)
+        assert isinstance(z, ValidatedCompactSet)
+        assert z.support_upper_bound(direction).raw().get_d() == 0
+        assert definitely(z.contains(centre))
+        assert definitely(z.intersects(box))
+        assert z.native_bounding_box().dimension() == 2
+        assert cls(box, precision).support_upper_bound(direction).raw().get_d() == 2
+
+        detached = z.affine_remainder()
+        detached.reduce(0)
+        assert z.number_of_generators() == 1
+        assert cls(detached).support_upper_bound(direction).raw().get_d() == 2
+        identity = matrix.identity(2, precision)
+        interval_identity = bounds_matrix([[1, 0], [0, 1]], precision)
+        assert linear_image(identity, z).support_upper_bound(direction).raw().get_d() == 0
+        assert linear_image(interval_identity, z).support_upper_bound(direction).raw().get_d() == 0
+        assert affine_image(identity, centre, z).support_upper_bound(direction).raw().get_d() == 0
+        assert minkowski_sum(z, z).number_of_generators() == 2
+        z.reduce(0)
+        assert z.number_of_generators() == 0
+        assert z.support_upper_bound(direction).raw().get_d() == 2
