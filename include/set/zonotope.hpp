@@ -105,6 +105,9 @@ class RationalZonotopeData {
     /** @brief Exact Minkowski sum, concatenating independent generators. */
     RationalZonotopeData minkowski_sum(const RationalZonotopeData& other) const;
 
+    /** @brief Reduce explicit columns into exact coordinate radii, enclosing the original set. */
+    void reduce(SizeType max_generators);
+
     /** @brief Certified membership of an exact point; may be inconclusive. */
     ValidatedKleenean contains(const Vector<Raw>& point) const;
     /** @brief Certified intersection with another exact generator representation. */
@@ -273,8 +276,12 @@ class Zonotope : public ValidatedEuclideanCompactSetInterface {
                   << ", error=" << error() << ")";
     }
 
-    /** @brief Outer reduction of explicit generators using the native validated policy. */
-    void reduce(SizeType max_generators) requires (!exact) { _data.reduce(max_generators); }
+    /** @brief Limit explicit generators by outer reduction using the shared Geometry policy.
+     *  Discarded columns become coordinate radii, exactly for Rational and
+     *  outward for validated floating arithmetic. The centre is unchanged.
+     *  Even in rational arithmetic this generally enlarges the represented set.
+     */
+    void reduce(SizeType max_generators) { _data.reduce(max_generators); }
 
     /** @brief Exact rational or validated interval linear image. */
     friend Zonotope linear_image(const Matrix<X>& matrix, const Zonotope& set) {

@@ -249,3 +249,7 @@ Match the existing Ariadne Set file banner, GPL notice, copyright year, include 
 - Reviewed all 35 owned C++/Python source, header, fixture, binding, test and tutorial files for removed global two and transpose compatibility. No obsolete global two references or vector/covector transpose calls remain; existing matrix transpose calls are unchanged. No source, test or numerical algorithm modifications in this increment.
 - At the user's request publish preventively: Algebra and Nonlinear Programming have all six workflows green; Constraint Solving has Format, Coverage and Sanitizers green, and Linear Programming has Sanitizers green, with remaining workflows pending at inspection. Function retains the previously reported Format failure. Full Set and dependency qualification remains a gate before further propagation. No apply-format or local build.
 - Remaining support-set work is unchanged: scalability qualification, Python bindings and tutorials. The shared reduction API is now reachable through the pinned Geometry; see the zonotope journal.
+
+### 2026-12-23 — qualified dependency baseline and rational zonotope reduction
+
+- [d6ea7e9](https://github.com/ariadne-cps/set/commit/d6ea7e939f2fcdd3ac1ceda4e3754925a35e33e1) passed all five workflows. The shared Geometry reducer is now used by RationalZonotope, with exact support-adapter regression; see the zonotope journal. No change to SupportFunctionSet algorithms or representations. This increment awaits CI.

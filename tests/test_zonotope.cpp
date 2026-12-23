@@ -81,6 +81,75 @@ class TestZonotope : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_EXPECT_EXCEPTION(RationalZonotope(centre, generators, error));
     }
 
+    /** @brief Qualify rational outer reduction, including ties and non-dyadic radii. */
+    Void test_rational_reduction() {
+        using Q = Rational;
+        const Q third = Q(1) / Q(3);
+        Vector<Q> centre(2u, third), error(2u, third);
+        Matrix<Q> generators(2u, 4u, Q(0));
+        // Scores: 0, 1, 1, 2. Prefer the newer column on a tie.
+        generators[0u][0u] = third;
+        generators[0u][1u] = Q(1);
+        generators[1u][1u] = Q(1);
+        generators[0u][2u] = Q(-1);
+        generators[1u][2u] = Q(1);
+        generators[0u][3u] = Q(2);
+        generators[1u][3u] = Q(2);
+        const RationalZonotope original(centre, generators, error);
+        const auto bounds = original.native_bounding_box();
+
+        auto reduced = original;
+        reduced.reduce(2u);
+        ARIADNE_TESTING_EXPECT_EQUAL(reduced.number_of_generators(), 2u);
+        ARIADNE_TESTING_PROVE(reduced.generators()[0u][0u] == Q(-1));
+        ARIADNE_TESTING_PROVE(reduced.generators()[1u][0u] == Q(1));
+        ARIADNE_TESTING_PROVE(reduced.generators()[0u][1u] == Q(2));
+        ARIADNE_TESTING_PROVE(reduced.generators()[1u][1u] == Q(2));
+        ARIADNE_TESTING_PROVE(reduced.error()[0u] == Q(1) + Q(2) * third);
+        ARIADNE_TESTING_PROVE(reduced.error()[1u] == Q(1) + third);
+
+        auto boxed = reduced;
+        boxed.reduce(0u);
+        ARIADNE_TESTING_EXPECT_EQUAL(boxed.number_of_generators(), 0u);
+        auto direct_box = original;
+        direct_box.reduce(0u);
+        auto unchanged = original;
+        unchanged.reduce(5u);
+        unchanged.reduce(4u);
+        ARIADNE_TESTING_EXPECT_EQUAL(unchanged.number_of_generators(), 4u);
+        for (SizeType i = 0u; i != 2u; ++i) {
+            ARIADNE_TESTING_PROVE(reduced.centre()[i] == centre[i]);
+            ARIADNE_TESTING_PROVE(boxed.centre()[i] == centre[i]);
+            ARIADNE_TESTING_PROVE(unchanged.error()[i] == error[i]);
+            ARIADNE_TESTING_PROVE(boxed.error()[i] == direct_box.error()[i]);
+            for (SizeType j = 0u; j != 4u; ++j) {
+                ARIADNE_TESTING_PROVE(unchanged.generators()[i][j] == generators[i][j]);
+            }
+            ARIADNE_TESTING_PROVE(reduced.native_bounding_box()[i].lower_bound() == bounds[i].lower_bound());
+            ARIADNE_TESTING_PROVE(reduced.native_bounding_box()[i].upper_bound() == bounds[i].upper_bound());
+            ARIADNE_TESTING_PROVE(boxed.native_bounding_box()[i].lower_bound() == bounds[i].lower_bound());
+            ARIADNE_TESTING_PROVE(boxed.native_bounding_box()[i].upper_bound() == bounds[i].upper_bound());
+        }
+        // For each direction compare exact support, not only coordinate extrema.
+        const RationalSupportFunctionSet reduced_support(reduced);
+        for (Int x = -2; x <= 2; ++x) {
+            for (Int y = -2; y <= 2; ++y) {
+                Vector<Q> direction(2u, Q(x));
+                direction[1u] = Q(y);
+                ARIADNE_TESTING_PROVE(original.support(direction) <= reduced.support(direction));
+                ARIADNE_TESTING_PROVE(reduced.support(direction) <= boxed.support(direction));
+                ARIADNE_TESTING_PROVE(unchanged.support(direction) == original.support(direction));
+                ARIADNE_TESTING_PROVE(reduced_support.support(direction) == reduced.support(direction));
+            }
+        }
+        Vector<Q> oblique(2u, Q(1));
+        oblique[1u] = Q(-1);
+        ARIADNE_TESTING_PROVE(reduced.support(oblique) > original.support(oblique));
+        ARIADNE_TESTING_EXPECT_EQUAL(original.number_of_generators(), 4u);
+        boxed.reduce(0u);
+        ARIADNE_TESTING_PROVE(boxed.support(oblique) == direct_box.support(oblique));
+    }
+
     /** @brief Reuse the native backend and compare its rounded images with exact support. */
     template<class PR>
     Void check_validated(PR precision) {
@@ -198,6 +267,7 @@ class TestZonotope : public Ariadne::Testing::ContextFixture {
 int main(int argc, char** argv) {
     ARIADNE_TESTING_SUITE("test_zonotope");
     ARIADNE_TESTING_ADD_TEST(TestZonotope, test_rational);
+    ARIADNE_TESTING_ADD_TEST(TestZonotope, test_rational_reduction);
     ARIADNE_TESTING_ADD_TEST(TestZonotope, test_validated);
     ARIADNE_TESTING_ADD_TEST(TestZonotope, test_feasibility);
     return Ariadne::Testing::run_logging_suite(ariadne_test_suite, argc, argv);

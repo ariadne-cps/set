@@ -31,6 +31,7 @@
 
 #include <limits>
 
+#include "geometry/generator_reduction.hpp"
 #include "linear-programming/linear_simplex_algorithm.hpp"
 
 namespace Ariadne {
@@ -318,6 +319,10 @@ RationalZonotopeData RationalZonotopeData::minkowski_sum(const RationalZonotopeD
     }
     return RationalZonotopeData(Vector<Raw>(_centre + other._centre), generators,
                                  Vector<Raw>(_error + other._error));
+}
+
+void RationalZonotopeData::reduce(SizeType max_generators) {
+    reduce_affine_generators<Rational>(_generators, _error, max_generators);
 }
 
 ValidatedKleenean RationalZonotopeData::contains(const Vector<Raw>& point) const {
