@@ -83,3 +83,9 @@ The previous header and 791-line source were not registered in the library and c
 ### 2026-12-23 — qualify Python zonotope and rational reduction
 
 - Both f0425d1 and [9c89f45](https://github.com/ariadne-cps/set/commit/9c89f45432ecff4b62c753739a559863f350b738) passed all five workflows, including Ubuntu Debug Python tests. The support-set Python bindings now adapt the registered zonotope classes directly. No zonotope algorithm changes in this increment.
+
+### 2026-12-23 — equivalent C++ and Python convex-geometry tutorials
+
+- Extend the existing installed tutorial targets without changing their build integration. Demonstrate rational non-dyadic zonotopes, explicit outer reduction, exact support and lazy composition, coordinate versus correlation-aware approximation, traversal budgeting, bounded H/V polytopes in 3D, and direct support without enumeration. Use a candidate budget of 120 for the four supplied cuts and six coordinate inequalities in dimension three.
+- Demonstrate DP and 128-bit MP through the same validated API, native point/interval maps, rational outer projections, direct H materialization and the affine-constrained image adapter. Both tutorial languages preserve native arithmetic and use only public API; no drawing or dynamical evolution dependencies.
+- Binding baseline [584243a](https://github.com/ariadne-cps/set/commit/584243a39f3cefda5ef459e4e0b46e3e12c855d8) passed macOS and Sanitizers at inspection; remaining CI in progress. Tutorial execution and final qualification are pending. No source algorithm, test or dependency changes. Scalability benchmarks remain to be added.

@@ -28,6 +28,7 @@
 
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "geometry/box.hpp"
 #include "geometry/point.hpp"
@@ -39,6 +40,124 @@ namespace {
 void section(const std::string& title) { cout << "\n== " << title << " ==\n"; }
 template<class T>
 void show(const std::string& label, const T& value) { cout << label << ": " << value << "\n"; }
+
+// The same diagonal segment is represented without enumerating vertices.
+// Exact rational arithmetic retains non-dyadic coordinates throughout.
+void tutorial_rational_convex_sets() {
+    section("Rational zonotopes and support functions");
+    using Q = Rational;
+    const Q zero(0), one(1), third = one / Q(3);
+    const Vector<Q> centre(2u, third);
+    const Matrix<Q> generators(2u, 1u, one);
+    const RationalZonotope segment(centre, generators);
+    Vector<Q> normal(2u, one);
+    normal[1u] = -one;
+    const Vector<Q> opposite(-normal);
+    const std::vector<Vector<Q>> cuts{normal, opposite};
+
+    show("zonotope", segment);
+    show("exact support in direction (1,-1)", segment.support(normal));
+    show("contains centre", segment.contains(centre));
+    show("coordinate bounds", segment.native_bounding_box());
+    auto reduced = segment;
+    reduced.reduce(0u);
+    // Exact arithmetic does not make generator reduction an exact set
+    // identity: replacing the diagonal generator by axes loses correlation.
+    show("reduced generator count", reduced.number_of_generators());
+    show("reduced support in direction (1,-1)", reduced.support(normal));
+
+    const RationalSupportFunctionSet support(segment);
+    const auto shifted = translate(support, normal);
+    const auto hull = convex_hull(support, shifted);
+    const auto sum = minkowski_sum(support, support);
+    show("translated support", shifted.support(normal));
+    show("convex hull support", hull.support(normal));
+    show("sum support in direction (1,1)", sum.support(Vector<Q>(2u, one)));
+    show("identity image support", linear_image(Matrix<Q>::identity(2u), support).support(normal));
+    show("lazy sum depth", sum.evaluation_complexity().depth);
+    show("lazy sum node visits", sum.evaluation_complexity().node_visits);
+
+    const auto polygon = support.outer_project2d(0u, 1u, cuts);
+    show("outer polygon vertex count", polygon.number_of_vertices());
+    show("first exact vertex", polygon.vertex(0u).vector());
+    const auto detached = sum.outer_approximation_if_over_budget(1u, 1u, cuts);
+    show("materialized sum depth", detached.evaluation_complexity().depth);
+    show("materialized sum support", detached.support(normal));
+    show("box-only support", support.outer_box_approximation().support(normal));
+
+    section("Rational H/V polytopes in three dimensions");
+    const RationalBox bounds(3u, RationalInterval(-one, one));
+    Vector<Q> xy(3u, zero), xz(3u, zero);
+    xy[0u] = one;
+    xy[1u] = -one;
+    xz[0u] = one;
+    xz[2u] = -one;
+    // The four inequalities encode x=y=z inside the box. The H
+    // representation can answer support queries without vertex enumeration.
+    const std::vector<RationalSupportHalfspace> halfspaces{
+        {xy, zero}, {Vector<Q>(-xy), zero}, {xz, zero}, {Vector<Q>(-xz), zero}};
+    const RationalHalfspacePolytope h(bounds, halfspaces);
+    show("H-polytope empty", h.is_empty());
+    show("H-polytope diagonal support", h.support(Vector<Q>(3u, one)));
+    const auto h_support = RationalSupportFunctionSet::from_halfspace_polytope(h);
+    show("H-leaf correlation support", h_support.support(xy));
+
+    // Enumeration is useful for a small explicit V representation, but the
+    // number of candidate bases must fit the supplied budget (here 120).
+    const auto v = certified_rational_support_polytope(bounds, halfspaces, 120u);
+    show("V-polytope vertex count", v.number_of_vertices());
+    show("V-leaf diagonal support", RationalSupportFunctionSet(v).support(Vector<Q>(3u, one)));
+    const std::vector<Vector<Q>> directions{xy, Vector<Q>(-xy), xz, Vector<Q>(-xz)};
+    show("H materialization support", h_support.outer_halfspace_approximation(directions).support(xy));
+    show("V materialization vertex count", h_support.outer_polytope(directions, 120u).number_of_vertices());
+    show("empty support set", RationalSupportFunctionSet::empty_set(3u).is_empty());
+}
+
+// Native point matrices and interval matrices use the same validated API;
+// no conversion to double is needed for the MP example.
+template<class PR>
+void tutorial_validated_convex_sets(PR precision, const std::string& label,
+                                    const ValidatedAffineConstrainedImageSet& affine_set) {
+    section(label + " zonotopes and support functions");
+    using X = FloatBounds<PR>;
+    using Z = Zonotope<X>;
+    using S = SupportFunctionSet<X>;
+    using F = typename Z::Raw;
+    const F zero(0u, precision), one(1u, precision);
+    const Vector<F> centre(2u, zero);
+    const Z segment(centre, Matrix<F>(2u, 1u, one));
+    Vector<F> normal(2u, one);
+    normal[1u] = -one;
+    const std::vector<Vector<F>> cuts{normal, Vector<F>(-normal)};
+    show("certified support in direction (1,-1)", segment.support_upper_bound(normal));
+    show("contains origin", segment.contains(centre));
+    auto reduced = segment;
+    reduced.reduce(0u);
+    show("reduced support", reduced.support_upper_bound(normal));
+
+    Matrix<F> point_map(2u, 2u, zero);
+    point_map[0u][0u] = one;
+    point_map[1u][1u] = one;
+    const Matrix<X> interval_map(point_map);
+    show("point linear image support", linear_image(point_map, segment).support_upper_bound(normal));
+    show("interval linear image support", linear_image(interval_map, segment).support_upper_bound(normal));
+    const S support(segment);
+    const auto sum = minkowski_sum(support, support);
+    show("sum support in direction (1,1)", sum.support_upper_bound(Vector<F>(2u, one)));
+    const auto polygon = support.outer_project2d(0u, 1u, cuts);
+    show("exact rational outer polygon vertex count", polygon.number_of_vertices());
+    const auto h = support.outer_halfspace_polytope(cuts);
+    show("direct H support", h.support(Vector<Rational>(normal)));
+    show("native H approximation support", support.outer_halfspace_approximation(cuts).support_upper_bound(normal));
+    const auto boxed = support.outer_box_approximation();
+    show("box-only support", boxed.support_upper_bound(normal));
+
+    // A convex hull adapter of the affine-constrained image uses certified
+    // directional upper evidence. Nonemptiness can remain indeterminate.
+    const auto adapted = S::from_affine_constrained_image(affine_set, precision, false);
+    show("affine hull emptiness", adapted.is_empty());
+    show("affine hull support", adapted.support_upper_bound(normal));
+}
 } // namespace
 int main() {
     ExactBoxType workspace({
@@ -170,6 +289,10 @@ int main() {
     show("affine is bounded", affine_set.is_bounded());
     show("affine is empty", affine_set.is_empty());
     show("affine bounding box", affine_set.bounding_box());
+
+    tutorial_rational_convex_sets();
+    tutorial_validated_convex_sets(dp, "Double precision", affine_set);
+    tutorial_validated_convex_sets(MultiplePrecision(128u), "Multiple precision", affine_set);
 
     section("Interpolated curves: geometry from sampled trajectories");
 
