@@ -145,3 +145,92 @@ def test_validated_zonotope_dp_mp():
         z.reduce(0)
         assert z.number_of_generators() == 0
         assert z.support_upper_bound(direction).raw().get_d() == 2
+
+
+def test_rational_support_sets_and_polytopes():
+    q = Rational
+    v = RationalVector
+    one = q(1)
+    zero = q(0)
+    d = v([one, -one])
+    cuts = [d, v([-one, one])]
+    z = RationalZonotope(v(2, zero), RationalMatrix(2, 1, one))
+    s = RationalSupportFunctionSet(z)
+    assert isinstance(s, ValidatedCompactSet)
+    assert s.support(d) == zero
+    assert not possibly(s.is_empty())
+    assert s.outer_box_approximation().support(d) == q(2)
+    polygon = s.outer_project2d(0, 1, cuts)
+    assert polygon.number_of_vertices() == 2
+    assert RationalSupportFunctionSet(polygon).support(d) == zero
+    points = polygon.vertices()
+    points[0][0] = q(7)
+    assert polygon.vertex(0)[0] != q(7)
+    assert s.outer_polytope(cuts, 100).number_of_vertices() == 2
+    halfspaces = s.outer_halfspace_polytope(cuts)
+    assert halfspaces.support(d) == zero
+    assert halfspaces.support_upper_bound(d) == zero
+    assert RationalSupportFunctionSet.from_halfspace_polytope(halfspaces).support(d) == zero
+    assert s.outer_halfspace_approximation(cuts).support(d) == zero
+    chain = minkowski_sum(s, s)
+    assert chain.evaluation_complexity().depth == 2
+    assert chain.outer_approximation_if_over_budget(1, 1, cuts).support(d) == zero
+    assert chain.outer_approximation(cuts, 100).support(d) == zero
+    assert chain.outer_approximation_2d(cuts).support(d) == zero
+    assert convex_hull(s, chain).support(v(2, one)) == q(4)
+    assert translate(s, v([one, zero])).support(d) == one
+    assert linear_image(RationalMatrix.identity(2), s).support(d) == zero
+
+    p = RationalVertexPolytope(2, [v([zero, zero]), v([one, one])])
+    p.new_vertex(v([q(1) / q(3), q(1) / q(3)]))
+    p.reduce2d()
+    assert p.number_of_vertices() == 2
+    assert project2d(p, 0, 1).number_of_vertices() == 2
+    assert mean_of_generators(p)[0] == q(1) / q(2)
+    box = RationalBox([RationalInterval(-one, one), RationalInterval(-one, one)])
+    h = RationalHalfspacePolytope(box, [RationalSupportHalfspace(n, zero) for n in cuts])
+    assert h.support(d) == zero
+    assert certified_rational_support_polytope(box, h.halfspaces(), 100).number_of_vertices() == 2
+    assert certified_rational_support_polygon_2d(
+        [-one, one, -one, one],
+        [RationalSupportHalfplane2d(one, -one, zero), RationalSupportHalfplane2d(-one, one, zero)],
+    ).number_of_vertices() == 2
+    empty = RationalSupportFunctionSet.empty_set(2)
+    assert empty.empty()
+    assert definitely(empty.is_empty())
+    assert empty.outer_polytope([], 1).empty()
+
+
+def test_validated_support_sets_dp_mp():
+    import pyariadne_set as ar
+
+    dp = DoublePrecision()
+    unit = FloatDP(1, dp)
+    box = FloatDPExactBox([(-unit, unit), (-unit, unit)])
+    rational = RationalSupportFunctionSet(
+        RationalZonotope(RationalVector(2, Rational(0)), RationalMatrix(2, 1, Rational(1)))
+    )
+    for precision, prefix in ((dp, "FloatDP"), (MultiplePrecision(128), "FloatMP")):
+        cls = getattr(ar, prefix + "ValidatedSupportFunctionSet")
+        zonotope = getattr(ar, prefix + "ValidatedZonotope")
+        raw = getattr(ar, prefix)
+        vector = getattr(ar, prefix + "Vector")
+        matrix = getattr(ar, prefix + "Matrix")
+        zero, one = raw(0, precision), raw(1, precision)
+        d = vector(2, one)
+        d[1] = -one
+        opposite = vector(2, -one)
+        opposite[1] = one
+        cuts = [d, opposite]
+        z = zonotope(vector(2, zero), matrix(2, 1, one))
+        s = cls(z)
+        assert s.support_upper_bound(d).raw().get_d() == 0
+        assert cls(rational, precision).support_upper_bound(d).raw().get_d() == 0
+        assert cls(box, precision).support_upper_bound(d).raw().get_d() == 2
+        assert s.outer_project2d(0, 1, cuts).number_of_vertices() == 2
+        h = s.outer_halfspace_polytope(cuts)
+        assert h.support(RationalVector([Rational(1), Rational(-1)])) == Rational(0)
+        assert cls.from_halfspace_polytope(h, precision).support_upper_bound(d).raw().get_d() == 0
+        chain = minkowski_sum(minkowski_sum(s, s), s)
+        assert chain.outer_approximation_if_over_budget(2, 2, cuts).support_upper_bound(d).raw().get_d() == 0
+        assert cls.empty_set(2, precision).outer_halfspace_approximation([]).empty()

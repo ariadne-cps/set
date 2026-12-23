@@ -1,7 +1,7 @@
 include_directories(${Python3_INCLUDE_DIRS})
 get_target_property(PYTHON_COMMON_SOURCE_DIR pyariadne-python-common SOURCE_DIR)
 
-add_library(pyariadne-set-submodule-obj OBJECT set_submodule.cpp zonotope_submodule.cpp)
+add_library(pyariadne-set-submodule-obj OBJECT set_submodule.cpp zonotope_submodule.cpp support_function_set_submodule.cpp)
 target_include_directories(pyariadne-set-submodule-obj PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${PYTHON_COMMON_SOURCE_DIR}/include"

@@ -253,3 +253,10 @@ Match the existing Ariadne Set file banner, GPL notice, copyright year, include 
 ### 2026-12-23 — qualified dependency baseline and rational zonotope reduction
 
 - [d6ea7e9](https://github.com/ariadne-cps/set/commit/d6ea7e939f2fcdd3ac1ceda4e3754925a35e33e1) passed all five workflows. The shared Geometry reducer is now used by RationalZonotope, with exact support-adapter regression; see the zonotope journal. No change to SupportFunctionSet algorithms or representations. This increment awaits CI.
+
+### 2026-12-23 — Python support sets and exact polytopes
+
+- Baselines f0425d1 (rational reduction) and [9c89f45](https://github.com/ariadne-cps/set/commit/9c89f45432ecff4b62c753739a559863f350b738) (zonotope Python API) passed all five workflows; Ubuntu Debug Python tests passed on x86/arm with both GCC and Clang.
+- Register both rational polytope representations, cut records, exact clipping/enumeration and geometric operations; expose vertex coordinates as RationalVector values because pinned Geometry does not register RationalPoint. This is a lossless binding adapter, not a new geometry representation. Return detached data, preserve explicit ambient dimension and the caller's responsibility for certified cuts.
+- Bind the three native SupportFunctionSet classes, registered leaves, precision-aware adapters, emptiness, directional support and separation, lazy geometric operations, all H/V and box materializations, and traversal/basis budgets. No implicit approximation or conversion to binary64. Complexity records expose read-only counters. C++ private state and clone pointers are not Python API.
+- Python regression exercises exact and validated materialization, degeneracy, native arithmetic, detached vertices, direct H support, composition and budgeting. No C++ geometry algorithm or dependency changes. Source review only; qualification pending. Tutorials and benchmarks remain open.
