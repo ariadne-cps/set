@@ -120,33 +120,6 @@ jobs:
         python tutorial_set.py
 
 
-    # One optimized reference runner, not a timing threshold or a matrix-wide sweep.
-    - name: Run full convex geometry benchmarks
-      if: github.event_name == 'push' && matrix.build_type == 'Release' && matrix.config.os == 'ubuntu-24.04' && matrix.config.cxx == 'g++-13'
-      working-directory: ${{ runner.workspace }}/tutorial_set
-      timeout-minutes: 20
-      run: |
-        export LD_LIBRARY_PATH=${{ runner.workspace }}/install/lib:${LD_LIBRARY_PATH:-}
-        mkdir -p benchmark-results
-        {
-          echo "commit=$GITHUB_SHA"
-          echo "runner=$RUNNER_OS/$RUNNER_ARCH"
-          echo "build_type=Release"
-          g++-13 --version
-          uname -a
-          lscpu
-        } > benchmark-results/environment.txt
-        ./build/benchmark_convex_sets > benchmark-results/convex-benchmarks.csv
-
-    - name: Upload convex geometry benchmark results
-      if: always() && github.event_name == 'push' && matrix.build_type == 'Release' && matrix.config.os == 'ubuntu-24.04' && matrix.config.cxx == 'g++-13'
-      uses: actions/upload-artifact@v4
-      with:
-        name: convex-geometry-benchmarks-${{ github.sha }}
-        path: ${{ runner.workspace }}/tutorial_set/benchmark-results/
-        if-no-files-found: warn
-        retention-days: 30
-
     - name: Verify Uninstallation
       if: matrix.build_type == 'Release'
       working-directory: ${{ runner.workspace }}/build
