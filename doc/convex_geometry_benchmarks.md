@@ -14,7 +14,12 @@ Set the usual installed-library runtime path for your platform, as for the
 tutorial. On multi-config generators use the corresponding Release executable.
 Use `--smoke` for the small deterministic subset executed by the Ubuntu, macOS
 and Windows installed-library checks. A failed semantic check returns nonzero
-even in Release. The full sweep is deliberately not a timed CI gate.
+even in Release. The full sweep has no performance threshold. On pushes to main, a single
+Ubuntu x86 GCC 13 Release job also runs the full optimized sweep and uploads
+the raw CSV plus compiler, CPU, OS and commit metadata as a GitHub Actions
+artifact (30-day retention). It fails on semantic errors, not on relative
+performance; the 20-minute step timeout is an infrastructure guard. Other
+platforms and pull requests continue to run only the smoke subset.
 
 | Family | Arithmetic | Sweep | Measurements |
 | --- | --- | --- | --- |
