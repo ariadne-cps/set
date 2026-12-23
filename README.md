@@ -50,6 +50,10 @@ cmake --install build-release --prefix /path/to/install
 
 With Python 3.11 or newer and a matching development environment, the build contributes the Set bindings to the `pyariadne` extension via the lower Constraint Solving, Nonlinear Programming, Function and Geometry modules. The extension installs under the chosen prefix.
 
+## Convex geometry benchmarks
+
+See [native convex geometry benchmarks](doc/convex_geometry_benchmarks.md) for the standalone CSV benchmark of zonotopes, lazy support sets and H/V representations.
+
 ## Contribution guidelines
 
 Please contact the developer: Luca Geretti <luca.geretti@univr.it>.

@@ -102,6 +102,8 @@ jobs:
         $env:PATH = "${{ runner.workspace }}\install\bin;$env:PATH"
         & ".\build\tutorial_set.exe"
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & ".\build\benchmark_convex_sets.exe" --smoke
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 
     - name: Check Python Set Tutorial

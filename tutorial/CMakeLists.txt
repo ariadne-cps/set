@@ -6,3 +6,6 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}")
 find_package(AriadneSet REQUIRED)
 add_executable(tutorial_set tutorial_set.cpp)
 target_link_libraries(tutorial_set PRIVATE AriadneSet::ariadne-set)
+
+add_executable(benchmark_convex_sets benchmark_convex_sets.cpp)
+target_link_libraries(benchmark_convex_sets PRIVATE AriadneSet::ariadne-set)

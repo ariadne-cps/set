@@ -98,6 +98,7 @@ jobs:
         export LD_LIBRARY_PATH=${{ runner.workspace }}/install/lib:${LD_LIBRARY_PATH:-}
         export DYLD_LIBRARY_PATH=${{ runner.workspace }}/install/lib:${DYLD_LIBRARY_PATH:-}
         ./build/tutorial_set
+        ./build/benchmark_convex_sets --smoke
 
 
     - name: Check Python Set Tutorial
