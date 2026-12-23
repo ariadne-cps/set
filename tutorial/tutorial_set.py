@@ -18,6 +18,8 @@
 # along with Ariadne.  If not, see <https://www.gnu.org/licenses/>.
 
 """Concrete sets and curves: companion to tutorial_set.cpp."""
+import builtins
+
 from pyariadne_set import *
 
 def section(title):
@@ -64,7 +66,8 @@ def tutorial_rational_convex_sets():
     show("box-only support", support.outer_box_approximation().support(normal))
 
     section("Rational H/V polytopes in three dimensions")
-    bounds = RationalBox([RationalInterval(-one, one) for _ in range(3)])
+    # Ariadne also exports range() for polynomial enclosures.
+    bounds = RationalBox([RationalInterval(-one, one) for _ in builtins.range(3)])
     xy = RationalVector([one, -one, zero])
     xz = RationalVector([one, zero, -one])
     directions = [xy, RationalVector([-one, one, zero]),
