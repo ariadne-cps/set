@@ -81,8 +81,8 @@ class TestRationalVertexPolytope : public Ariadne::Testing::ContextFixture {
 
     Void test_reduction_2d() {
         RationalVertexPolytope p(2u, {make_point({0, 0}), make_point({2, 0}), make_point({2, 2}),
-                        make_point({0, 2}), make_point({1, 1}), make_point({2, 0}),
-                        make_point({1, 0}), make_point({0, 1})});
+                                      make_point({0, 2}), make_point({1, 1}), make_point({2, 0}),
+                                      make_point({1, 0}), make_point({0, 1})});
         p.reduce2d();
         ARIADNE_TESTING_EXPECT_EQUAL(p.number_of_vertices(), 4u);
         ARIADNE_TESTING_PROVE(has_vertex(p, make_point({0, 0})));
@@ -116,7 +116,7 @@ class TestRationalVertexPolytope : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(has_vertex(pair, make_point({0, 1})));
 
         RationalVertexPolytope segment(2u, {make_point({3, 3}), make_point({0, 0}),
-                              make_point({2, 2}), make_point({1, 1}), make_point({3, 3})});
+                                            make_point({2, 2}), make_point({1, 1}), make_point({3, 3})});
         segment.reduce2d();
         ARIADNE_TESTING_EXPECT_EQUAL(segment.number_of_vertices(), 2u);
         ARIADNE_TESTING_PROVE(has_vertex(segment, make_point({0, 0})));
@@ -125,8 +125,8 @@ class TestRationalVertexPolytope : public Ariadne::Testing::ContextFixture {
 
     Void test_projection_and_hull() {
         RationalVertexPolytope p(3u, {make_point({0, 3, 2}), make_point({0, 4, 0}),
-                        make_point({1, 3, 0}), make_point({1, 4, 2}),
-                        make_point({0, 3, 1})});
+                                      make_point({1, 3, 0}), make_point({1, 4, 2}),
+                                      make_point({0, 3, 1})});
         const RationalVertexPolytope xy = project2d(p, 2u, 1u);
         ARIADNE_TESTING_EXPECT_EQUAL(xy.dimension(), 2u);
         ARIADNE_TESTING_EXPECT_EQUAL(xy.number_of_vertices(), 4u);

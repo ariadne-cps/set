@@ -228,7 +228,7 @@ OuterProjection2dResult outer_project2d_with_report(
 
 /** @brief Convenience API returning only the conservative mathematical polygon. */
 RationalVertexPolytope outer_project2d(const ValidatedAffineConstrainedImageSet& set,
-                         SizeType xind, SizeType yind, SizeType directions = 48u);
+                                       SizeType xind, SizeType yind, SizeType directions = 48u);
 
 inline OutputStream& operator<<(OutputStream& os, const ValidatedAffineConstrainedImageSet& as) {
     return as._write(os);

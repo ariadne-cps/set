@@ -166,16 +166,19 @@ class Zonotope : public ValidatedEuclideanCompactSetInterface {
         : Zonotope(centre, generators, Vector<Raw>(centre.size(), centre.zero_element())) {}
 
     /** @brief Convert a rational box exactly. */
-    explicit Zonotope(const RationalBox& box) requires (exact)
+    explicit Zonotope(const RationalBox& box)
+        requires(exact)
         : Zonotope(Backend::from_box(box)) {}
 
     /** @brief Enclose an exact floating-point box at an explicit precision. */
     template<class PR>
-    Zonotope(const ExactBoxType& box, PR precision) requires (std::is_same_v<X, FloatBounds<PR>>)
+    Zonotope(const ExactBoxType& box, PR precision)
+        requires(std::is_same_v<X, FloatBounds<PR>>)
         : Zonotope(Backend::from_box(box, precision)) {}
 
     /** @brief Enclose an exact box at double precision. */
-    explicit Zonotope(const ExactBoxType& box) requires (std::is_same_v<X, FloatDPBounds>)
+    explicit Zonotope(const ExactBoxType& box)
+        requires(std::is_same_v<X, FloatDPBounds>)
         : Zonotope(box, dp) {}
 
     /** @brief Ambient dimension. */
@@ -190,17 +193,23 @@ class Zonotope : public ValidatedEuclideanCompactSetInterface {
     const Vector<Raw>& error() const { return _data.error(); }
 
     /** @brief Exact support in a rational direction. */
-    Rational support(const Vector<Raw>& direction) const requires (exact) {
+    Rational support(const Vector<Raw>& direction) const
+        requires(exact)
+    {
         return _data.support(direction);
     }
 
     /** @brief Certified upper support in a finite point direction. */
-    auto support_upper_bound(const Vector<Raw>& direction) const requires (!exact) {
+    auto support_upper_bound(const Vector<Raw>& direction) const
+        requires(!exact)
+    {
         return _data.support(direction);
     }
 
     /** @brief Expose the native validated generator backend for sound adaptation. */
-    const Backend& affine_remainder() const requires (!exact) { return _data; }
+    const Backend& affine_remainder() const
+        requires(!exact)
+    { return _data; }
 
     /** @brief Native coordinate bounds, without conversion to DP. */
     NativeBox native_bounding_box() const { return _data.bounding_box(); }
@@ -290,7 +299,9 @@ class Zonotope : public ValidatedEuclideanCompactSetInterface {
     }
 
     /** @brief Validated linear image under a finite point matrix. */
-    friend Zonotope linear_image(const Matrix<Raw>& matrix, const Zonotope& set) requires (!exact) {
+    friend Zonotope linear_image(const Matrix<Raw>& matrix, const Zonotope& set)
+        requires(!exact)
+    {
         ARIADNE_PRECONDITION(matrix.row_size() != 0u);
         return Zonotope(set._data.linear_image(matrix));
     }
@@ -304,7 +315,7 @@ class Zonotope : public ValidatedEuclideanCompactSetInterface {
     friend Zonotope translate(const Zonotope& set, const Vector<Raw>& offset) {
         ARIADNE_PRECONDITION(offset.size() == set.dimension());
         return minkowski_sum(set, Zonotope(offset,
-            Matrix<Raw>(set.dimension(), 0u, offset.zero_element())));
+                                           Matrix<Raw>(set.dimension(), 0u, offset.zero_element())));
     }
 
   private:

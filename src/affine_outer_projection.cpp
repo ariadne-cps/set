@@ -30,8 +30,8 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
-#include <utility>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "algebra/matrix.hpp"
@@ -161,7 +161,7 @@ SupportBatch evaluate_affine_supports(
 
     std::vector<DirectionalSupport> supports;
     supports.reserve(directions.size());
-    for (const auto& direction : directions) {
+    for (const auto& direction: directions) {
         ARIADNE_PRECONDITION(direction.size() == axes.size());
         std::vector<FloatDPBounds> objective(np, zero);
         Vector<FloatDPApproximation> cost(np, FloatDPApproximation(0.0_x, dp));
@@ -322,7 +322,7 @@ OuterProjection2dResult outer_project2d_with_report(
 }
 
 RationalVertexPolytope outer_project2d(const ValidatedAffineConstrainedImageSet& set,
-                         SizeType xind, SizeType yind, SizeType directions) {
+                                       SizeType xind, SizeType yind, SizeType directions) {
     return outer_project2d_with_report(set, xind, yind, directions).polygon;
 }
 

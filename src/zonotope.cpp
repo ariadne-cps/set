@@ -32,6 +32,7 @@
 #include <limits>
 
 #include "geometry/generator_reduction.hpp"
+
 #include "linear-programming/linear_simplex_algorithm.hpp"
 
 namespace Ariadne {
@@ -65,7 +66,7 @@ SizeType generator_count(SizeType a, SizeType b) {
  *  functional. Solver failure or absent evidence is inconclusive.
  */
 ValidatedKleenean generator_feasible(const Matrix<Rational>& original,
-                                      const Vector<Rational>& rhs) {
+                                     const Vector<Rational>& rhs) {
     using Q = Rational;
     const SizeType m = original.row_size();
     const SizeType n = original.column_size();
@@ -192,7 +193,7 @@ ValidatedKleenean generator_feasible(const Matrix<Rational>& original,
 
 /** @brief Append explicit generator columns and nonzero axis radii. */
 SizeType append_generators(Matrix<Rational>& result, SizeType first,
-                            const RationalZonotopeData& data) {
+                           const RationalZonotopeData& data) {
     for (SizeType j = 0u; j != data.number_of_generators(); ++j) {
         for (SizeType i = 0u; i != data.dimension(); ++i) {
             result[i][first] = data.generators()[i][j];
@@ -302,7 +303,7 @@ RationalZonotopeData RationalZonotopeData::linear_image(const Matrix<Raw>& matri
         }
     }
     return RationalZonotopeData(Vector<Raw>(matrix * _centre),
-        Matrix<Raw>(matrix * explicit_generators), Vector<Raw>(matrix.row_size(), Raw(0)));
+                                Matrix<Raw>(matrix * explicit_generators), Vector<Raw>(matrix.row_size(), Raw(0)));
 }
 
 RationalZonotopeData RationalZonotopeData::minkowski_sum(const RationalZonotopeData& other) const {
@@ -318,7 +319,7 @@ RationalZonotopeData RationalZonotopeData::minkowski_sum(const RationalZonotopeD
         }
     }
     return RationalZonotopeData(Vector<Raw>(_centre + other._centre), generators,
-                                 Vector<Raw>(_error + other._error));
+                                Vector<Raw>(_error + other._error));
 }
 
 void RationalZonotopeData::reduce(SizeType max_generators) {

@@ -68,18 +68,12 @@ void export_zonotope(pybind11::module& module, const char* name) {
         .def("__str__", [](const Z& set) {
             std::ostringstream stream;
             set._write(stream);
-            return stream.str();
-        });
+            return stream.str(); });
 
-    module.def("minkowski_sum", [](const Z& a, const Z& b) { return minkowski_sum(a, b); },
-               pybind11::arg("a"), pybind11::arg("b"));
-    module.def("translate", [](const Z& set, const V& offset) { return translate(set, offset); },
-               pybind11::arg("set"), pybind11::arg("offset"));
-    module.def("linear_image", [](const Matrix<X>& matrix, const Z& set) { return linear_image(matrix, set); },
-               pybind11::arg("matrix"), pybind11::arg("set"));
-    module.def("affine_image", [](const Matrix<X>& matrix, const V& offset, const Z& set) {
-        return affine_image(matrix, offset, set);
-    }, pybind11::arg("matrix"), pybind11::arg("offset"), pybind11::arg("set"));
+    module.def("minkowski_sum", [](const Z& a, const Z& b) { return minkowski_sum(a, b); }, pybind11::arg("a"), pybind11::arg("b"));
+    module.def("translate", [](const Z& set, const V& offset) { return translate(set, offset); }, pybind11::arg("set"), pybind11::arg("offset"));
+    module.def("linear_image", [](const Matrix<X>& matrix, const Z& set) { return linear_image(matrix, set); }, pybind11::arg("matrix"), pybind11::arg("set"));
+    module.def("affine_image", [](const Matrix<X>& matrix, const V& offset, const Z& set) { return affine_image(matrix, offset, set); }, pybind11::arg("matrix"), pybind11::arg("offset"), pybind11::arg("set"));
 
     if constexpr (std::is_same_v<X, Rational>) {
         cls.def(pybind11::init<const RationalBox&>(), pybind11::arg("box"))
@@ -93,11 +87,8 @@ void export_zonotope(pybind11::module& module, const char* name) {
         if constexpr (std::is_same_v<X, FloatDPBounds>) {
             cls.def(pybind11::init<const ExactBoxType&>(), pybind11::arg("box"));
         }
-        module.def("linear_image", [](const M& matrix, const Z& set) { return linear_image(matrix, set); },
-                   pybind11::arg("matrix"), pybind11::arg("set"));
-        module.def("affine_image", [](const M& matrix, const V& offset, const Z& set) {
-            return affine_image(matrix, offset, set);
-        }, pybind11::arg("matrix"), pybind11::arg("offset"), pybind11::arg("set"));
+        module.def("linear_image", [](const M& matrix, const Z& set) { return linear_image(matrix, set); }, pybind11::arg("matrix"), pybind11::arg("set"));
+        module.def("affine_image", [](const M& matrix, const V& offset, const Z& set) { return affine_image(matrix, offset, set); }, pybind11::arg("matrix"), pybind11::arg("offset"), pybind11::arg("set"));
     }
 }
 

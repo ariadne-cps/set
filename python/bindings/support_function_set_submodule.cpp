@@ -30,8 +30,9 @@
 #include <type_traits>
 #include <vector>
 
-#include "pybind11.hpp"
 #include <pybind11/stl.h>
+
+#include "pybind11.hpp"
 #include "set/support_function_set.hpp"
 
 using namespace Ariadne;
@@ -55,13 +56,14 @@ void export_polytopes(pybind11::module& module) {
         .def(pybind11::init<const P&>())
         .def(pybind11::init<DimensionType>(), pybind11::arg("dimension"))
         .def(pybind11::init([](DimensionType dimension, const std::vector<V>& points) {
-            std::vector<RationalPoint> vertices;
-            vertices.reserve(points.size());
-            for (const auto& point : points) {
-                vertices.emplace_back(point);
-            }
-            return P(dimension, vertices);
-        }), pybind11::arg("dimension"), pybind11::arg("points"))
+                 std::vector<RationalPoint> vertices;
+                 vertices.reserve(points.size());
+                 for (const auto& point: points) {
+                     vertices.emplace_back(point);
+                 }
+                 return P(dimension, vertices);
+             }),
+             pybind11::arg("dimension"), pybind11::arg("points"))
         .def("dimension", &P::dimension)
         .def("empty", &P::empty)
         .def("number_of_vertices", &P::number_of_vertices)
@@ -72,8 +74,7 @@ void export_polytopes(pybind11::module& module) {
             for (const auto& point : p.vertices()) {
                 result.emplace_back(point.vector());
             }
-            return result;
-        })
+            return result; })
         .def("new_vertex", [](P& p, const V& point) { p.new_vertex(RationalPoint(point)); }, pybind11::arg("point"))
         .def("reduce2d", &P::reduce2d);
 
@@ -139,33 +140,22 @@ void export_support_set(pybind11::module& module, const char* name) {
         .def("bounding_box", &S::bounding_box)
         .def("inside", &S::inside, pybind11::arg("box"))
         .def("separated", [](const S& s, const ExactBoxType& box) { return s.separated(box); }, pybind11::arg("box"))
-        .def("separated", [](const S& s, const ExactBoxType& box, SizeType budget) {
-            return s.separated(box, budget);
-        }, pybind11::arg("box"), pybind11::arg("direction_budget"))
-        .def("separated_in_direction", [](const S& s, const ExactBoxType& box, const V& d) {
-            return s.separated_in_direction(box, d);
-        }, pybind11::arg("box"), pybind11::arg("direction"))
-        .def("separated_in_direction", [](const S& s, const S& other, const V& d) {
-            return s.separated_in_direction(other, d);
-        }, pybind11::arg("other"), pybind11::arg("direction"))
+        .def("separated", [](const S& s, const ExactBoxType& box, SizeType budget) { return s.separated(box, budget); }, pybind11::arg("box"), pybind11::arg("direction_budget"))
+        .def("separated_in_direction", [](const S& s, const ExactBoxType& box, const V& d) { return s.separated_in_direction(box, d); }, pybind11::arg("box"), pybind11::arg("direction"))
+        .def("separated_in_direction", [](const S& s, const S& other, const V& d) { return s.separated_in_direction(other, d); }, pybind11::arg("other"), pybind11::arg("direction"))
         .def("evaluation_complexity", &S::evaluation_complexity)
-        .def("outer_project2d", &S::outer_project2d,
-             pybind11::arg("xind"), pybind11::arg("yind"), pybind11::arg("directions"))
-        .def("outer_polytope", &S::outer_polytope,
-             pybind11::arg("directions"), pybind11::arg("max_bases"))
+        .def("outer_project2d", &S::outer_project2d, pybind11::arg("xind"), pybind11::arg("yind"), pybind11::arg("directions"))
+        .def("outer_polytope", &S::outer_polytope, pybind11::arg("directions"), pybind11::arg("max_bases"))
         .def("outer_halfspace_polytope", &S::outer_halfspace_polytope, pybind11::arg("directions"))
         .def("outer_box_approximation", &S::outer_box_approximation)
         .def("outer_approximation_2d", &S::outer_approximation_2d, pybind11::arg("directions"))
         .def("outer_halfspace_approximation", &S::outer_halfspace_approximation, pybind11::arg("directions"))
-        .def("outer_approximation", &S::outer_approximation,
-             pybind11::arg("directions"), pybind11::arg("max_bases"))
-        .def("outer_approximation_if_over_budget", &S::outer_approximation_if_over_budget,
-             pybind11::arg("max_depth"), pybind11::arg("max_node_visits"), pybind11::arg("directions") = Directions{})
+        .def("outer_approximation", &S::outer_approximation, pybind11::arg("directions"), pybind11::arg("max_bases"))
+        .def("outer_approximation_if_over_budget", &S::outer_approximation_if_over_budget, pybind11::arg("max_depth"), pybind11::arg("max_node_visits"), pybind11::arg("directions") = Directions{})
         .def("__str__", [](const S& s) {
             std::ostringstream stream;
             s._write(stream);
-            return stream.str();
-        });
+            return stream.str(); });
 
     module.def("minkowski_sum", [](const S& a, const S& b) { return minkowski_sum(a, b); });
     module.def("convex_hull", [](const S& a, const S& b) { return convex_hull(a, b); });
@@ -185,21 +175,15 @@ void export_support_set(pybind11::module& module, const char* name) {
             .def(pybind11::init<const ExactBoxType&, PR>(), pybind11::arg("box"), pybind11::arg("precision"))
             .def(pybind11::init<const QSet&, PR>(), pybind11::arg("source"), pybind11::arg("precision"))
             .def(pybind11::init<const P&, PR>(), pybind11::arg("polytope"), pybind11::arg("precision"))
-            .def_static("empty_set", [](DimensionType n, PR pr) { return S::empty_set(n, pr); },
-                        pybind11::arg("dimension"), pybind11::arg("precision"))
-            .def_static("from_halfspace_polytope", [](const H& h, PR pr) { return S::from_halfspace_polytope(h, pr); },
-                        pybind11::arg("polytope"), pybind11::arg("precision"))
-            .def_static("from_affine_constrained_image", [](const ValidatedAffineConstrainedImageSet& a, PR pr, bool attempt) {
-                return S::from_affine_constrained_image(a, pr, attempt);
-            }, pybind11::arg("source"), pybind11::arg("precision"), pybind11::arg("attempt_simplex") = true)
+            .def_static("empty_set", [](DimensionType n, PR pr) { return S::empty_set(n, pr); }, pybind11::arg("dimension"), pybind11::arg("precision"))
+            .def_static("from_halfspace_polytope", [](const H& h, PR pr) { return S::from_halfspace_polytope(h, pr); }, pybind11::arg("polytope"), pybind11::arg("precision"))
+            .def_static("from_affine_constrained_image", [](const ValidatedAffineConstrainedImageSet& a, PR pr, bool attempt) { return S::from_affine_constrained_image(a, pr, attempt); }, pybind11::arg("source"), pybind11::arg("precision"), pybind11::arg("attempt_simplex") = true)
             .def("support_upper_bound", &S::support_upper_bound, pybind11::arg("direction"));
         if constexpr (std::is_same_v<X, FloatDPBounds>) {
             cls.def(pybind11::init<const ExactBoxType&>(), pybind11::arg("box"))
                 .def_static("empty_set", [](DimensionType n) { return S::empty_set(n); }, pybind11::arg("dimension"))
                 .def_static("from_halfspace_polytope", [](const H& h) { return S::from_halfspace_polytope(h); }, pybind11::arg("polytope"))
-                .def_static("from_affine_constrained_image", [](const ValidatedAffineConstrainedImageSet& a, bool attempt) {
-                    return S::from_affine_constrained_image(a, attempt);
-                }, pybind11::arg("source"), pybind11::arg("attempt_simplex") = true);
+                .def_static("from_affine_constrained_image", [](const ValidatedAffineConstrainedImageSet& a, bool attempt) { return S::from_affine_constrained_image(a, attempt); }, pybind11::arg("source"), pybind11::arg("attempt_simplex") = true);
         }
         module.def("linear_image", [](const Matrix<Raw>& matrix, const S& s) { return linear_image(matrix, s); });
     }

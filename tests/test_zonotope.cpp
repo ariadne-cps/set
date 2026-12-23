@@ -67,8 +67,7 @@ class TestZonotope : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(translate(z, offset).support(d) == third - Rational(1));
         ARIADNE_TESTING_PROVE(affine_image(map, offset, z).support(d) == Rational(-1));
 
-        const RationalZonotope from_box(RationalBox({
-            RationalInterval(third, Rational(2)), RationalInterval(Rational(-1), Rational(1))}));
+        const RationalZonotope from_box(RationalBox({RationalInterval(third, Rational(2)), RationalInterval(Rational(-1), Rational(1))}));
         ARIADNE_TESTING_PROVE(from_box.support(d) == Rational(3));
         ARIADNE_TESTING_PROVE(from_box.native_bounding_box()[0u].lower_bound() == third);
         ARIADNE_TESTING_PROVE(Rational(from_box.bounding_box()[0u].lower_bound().raw()) <= third);
@@ -191,9 +190,8 @@ class TestZonotope : public Ariadne::Testing::ContextFixture {
 
         const Z boxed(ExactBoxType::unit_box(2u), precision);
         ARIADNE_TESTING_PROVE(boxed.support_upper_bound(Vector<F>(2u, one)).raw() == F(2u, precision));
-        ARIADNE_TESTING_PROVE(definitely(boxed.inside(ExactBoxType({
-            FloatDPExactInterval(FloatDP(-2, dp), FloatDP(2, dp)),
-            FloatDPExactInterval(FloatDP(-2, dp), FloatDP(2, dp))}))));
+        ARIADNE_TESTING_PROVE(definitely(boxed.inside(ExactBoxType({FloatDPExactInterval(FloatDP(-2, dp), FloatDP(2, dp)),
+                                                                    FloatDPExactInterval(FloatDP(-2, dp), FloatDP(2, dp))}))));
         const ValidatedEuclideanCompactSet wrapped(z);
         ARIADNE_TESTING_EXPECT_EQUAL(wrapped.dimension(), 2u);
     }
@@ -221,13 +219,11 @@ class TestZonotope : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(definitely(not singleton.contains(endpoint)));
         ARIADNE_TESTING_PROVE(definitely(diagonal.intersects(singleton)));
 
-        const ExactBoxType away({
-            FloatDPExactInterval(FloatDP(1u, dp), FloatDP(1u, dp)),
-            FloatDPExactInterval(FloatDP(-1, dp), FloatDP(-1, dp))});
+        const ExactBoxType away({FloatDPExactInterval(FloatDP(1u, dp), FloatDP(1u, dp)),
+                                 FloatDPExactInterval(FloatDP(-1, dp), FloatDP(-1, dp))});
         ARIADNE_TESTING_PROVE(definitely(diagonal.separated(away)));
-        const ExactBoxType touching({
-            FloatDPExactInterval(FloatDP(1u, dp), FloatDP(2u, dp)),
-            FloatDPExactInterval(FloatDP(1u, dp), FloatDP(2u, dp))});
+        const ExactBoxType touching({FloatDPExactInterval(FloatDP(1u, dp), FloatDP(2u, dp)),
+                                     FloatDPExactInterval(FloatDP(1u, dp), FloatDP(2u, dp))});
         ARIADNE_TESTING_PROVE(definitely(diagonal.intersects(touching)));
         ARIADNE_TESTING_PROVE(!definitely(diagonal.separated(touching)));
     }
@@ -235,14 +231,17 @@ class TestZonotope : public Ariadne::Testing::ContextFixture {
     /** @brief Use the same exact certificate kernel for all three stored scalar types. */
     Void test_feasibility() {
         check_feasibility(RationalZonotope(Vector<Rational>(2u, Rational(0)),
-                          Matrix<Rational>(2u, 1u, Rational(1))), Rational(0), Rational(1));
+                                           Matrix<Rational>(2u, 1u, Rational(1))),
+                          Rational(0), Rational(1));
         const FloatDP dz(0u, dp), du(1u, dp);
         check_feasibility(FloatDPValidatedZonotope(Vector<FloatDP>(2u, dz),
-                          Matrix<FloatDP>(2u, 1u, du)), dz, du);
+                                                   Matrix<FloatDP>(2u, 1u, du)),
+                          dz, du);
         const MultiplePrecision precision(80u);
         const FloatMP mz(0u, precision), mu(1u, precision);
         check_feasibility(FloatMPValidatedZonotope(Vector<FloatMP>(2u, mz),
-                          Matrix<FloatMP>(2u, 1u, mu)), mz, mu);
+                                                   Matrix<FloatMP>(2u, 1u, mu)),
+                          mz, mu);
 
         // Non-dyadic centre and axis residuals, plus a disjoint point
         // strictly inside the coordinate enclosure of a correlated set.

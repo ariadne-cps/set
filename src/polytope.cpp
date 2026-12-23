@@ -39,6 +39,7 @@
 #include "algebra/matrix.hpp"
 #include "algebra/vector.hpp"
 #include "numeric/builtin.hpp"
+
 #include "linear-programming/linear_simplex_algorithm.hpp"
 
 namespace Ariadne {
@@ -202,8 +203,7 @@ RationalVertexPolytope certified_support_polygon_2d(
         return Rational(ExactDouble(value));
     };
     const std::array<Rational, 4> exact_bounds = {
-        exact(bounds[0]), exact(bounds[1]), exact(bounds[2]), exact(bounds[3])
-    };
+        exact(bounds[0]), exact(bounds[1]), exact(bounds[2]), exact(bounds[3])};
     std::vector<RationalSupportHalfplane2d> cuts;
     cuts.reserve(halfplanes.size());
     for (const auto& plane: halfplanes) {

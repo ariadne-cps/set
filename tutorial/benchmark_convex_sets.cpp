@@ -89,7 +89,7 @@ auto queries(const Case& c, const char* scenario, const std::vector<Vector<R>>& 
     values.reserve(rounds * directions.size());
     const auto start = Clock::now();
     for (SizeType i = 0u; i != rounds; ++i) {
-        for (const auto& d : directions) {
+        for (const auto& d: directions) {
             values.push_back(evaluate(d));
         }
     }
@@ -148,13 +148,13 @@ void zonotope_case(const char* arithmetic, SizeType n, SizeType m,
     const RationalZonotope exact{Vector<Q>(centre), Matrix<Q>(generators)};
     const auto directions = directions_for(n, zero, one);
     const auto baseline = queries(c, "direct", directions, rounds,
-        [&](const auto& d) { return native_support<X>(z, d); });
+                                  [&](const auto& d) { return native_support<X>(z, d); });
     auto [leaf, adapter_ns] = measure([&] { return S(z); });
     c.row("leaf", "adapter", adapter_ns, "ns");
     const auto adapted = queries(c, "leaf", directions, rounds,
-        [&](const auto& d) { return native_support<X>(leaf, d); });
+                                 [&](const auto& d) { return native_support<X>(leaf, d); });
     std::vector<Q> reference;
-    for (const auto& d : directions) {
+    for (const auto& d: directions) {
         reference.push_back(exact.support(Vector<Q>(d)));
     }
     for (SizeType i = 0u; i != baseline.size(); ++i) {
@@ -164,7 +164,7 @@ void zonotope_case(const char* arithmetic, SizeType n, SizeType m,
         require(Q(adapted[i]) == reference[i % directions.size()], "incorrect adapted support");
     }
 
-    for (const SizeType budget : {m / 4u, SizeType(0u)}) {
+    for (const SizeType budget: {m / 4u, SizeType(0u)}) {
         const char* scenario = budget == 0u ? "box" : "quarter";
         Z reduced(z); // Exclude the input copy from reduction timing.
         const auto start = Clock::now();
@@ -174,7 +174,7 @@ void zonotope_case(const char* arithmetic, SizeType n, SizeType m,
         c.row(scenario, "retained", reduced.number_of_generators(), "count");
         require(reduced.number_of_generators() <= budget, "generator budget exceeded");
         const auto values = queries(c, scenario, directions, rounds,
-            [&](const auto& d) { return native_support<X>(reduced, d); });
+                                    [&](const auto& d) { return native_support<X>(reduced, d); });
         Q max_gap(0);
         for (SizeType i = 0u; i != values.size(); ++i) {
             const SizeType k = i % directions.size();
@@ -229,7 +229,7 @@ void lazy_case(SizeType copies, SizeType rounds) {
         c.row(scenario, "depth", complexity.depth, "count");
         c.row(scenario, "node_visits_estimate", complexity.node_visits, "count");
         const auto values = queries(c, scenario, directions, rounds,
-            [&](const auto& d) { return s.support(d); });
+                                    [&](const auto& d) { return s.support(d); });
         Q max_gap(0);
         for (SizeType i = 0u; i != values.size(); ++i) {
             const Q expected = Q(static_cast<unsigned int>(copies)) * leaf.support(directions[i % directions.size()]);
@@ -255,7 +255,8 @@ void lazy_case(SizeType copies, SizeType rounds) {
     require(shared.evaluation_complexity().node_visits < chain.evaluation_complexity().node_visits,
             "shared evaluator did not reduce traversal");
     require(materialized.evaluation_complexity().depth == 1u &&
-            materialized.evaluation_complexity().node_visits == 1u, "materialized budget exceeded");
+                materialized.evaluation_complexity().node_visits == 1u,
+            "materialized budget exceeded");
 }
 
 void polytope_case(SizeType n, SizeType rounds) {
@@ -265,7 +266,9 @@ void polytope_case(SizeType n, SizeType rounds) {
     Vector<Q> cut(n, zero);
     cut[0u] = one;
     cut[1u] = one;
-    const std::vector<RationalSupportHalfspace> cuts{{cut, one}};
+    const std::vector<RationalSupportHalfspace> cuts{
+        {cut, one}
+    };
     // C(2n+1,n), with n <= 6 in the fixed campaign.
     SizeType bases = 1u;
     for (SizeType i = 1u; i <= n; ++i) {
@@ -285,18 +288,17 @@ void polytope_case(SizeType n, SizeType rounds) {
     auto directions = directions_for(n, zero, one);
     directions.push_back(Vector<Q>(n, -one));
     const auto h_values = queries(c, "H", directions, rounds,
-        [&](const auto& d) { return h.support(d); });
+                                  [&](const auto& d) { return h.support(d); });
     const auto hs_values = queries(c, "H_leaf", directions, rounds,
-        [&](const auto& d) { return hs.support(d); });
+                                   [&](const auto& d) { return hs.support(d); });
     const auto vs_values = queries(c, "V_leaf", directions, rounds,
-        [&](const auto& d) { return vs.support(d); });
+                                   [&](const auto& d) { return vs.support(d); });
     for (SizeType i = 0u; i != h_values.size(); ++i) {
         // All coordinate extrema and the +/- difference survive this cut.
         const SizeType k = i % directions.size();
-        const Q expected = k < 2u * n ? one :
-            k < 2u * n + 2u ? Q(2) :
-            k == 2u * n + 2u ? Q(static_cast<unsigned int>(n - 1u)) :
-                                Q(static_cast<unsigned int>(n));
+        const Q expected = k < 2u * n ? one : k < 2u * n + 2u ? Q(2)
+                                        : k == 2u * n + 2u    ? Q(static_cast<unsigned int>(n - 1u))
+                                                              : Q(static_cast<unsigned int>(n));
         require(h_values[i] == expected && hs_values[i] == expected && vs_values[i] == expected,
                 "H/V support disagrees with analytic reference");
     }
@@ -316,14 +318,14 @@ void run(bool smoke) {
     const std::vector<SizeType> counts = smoke ? std::vector<SizeType>{8u}
                                                : std::vector<SizeType>{8u, 32u, 128u, 512u};
     const MultiplePrecision mp(128u);
-    for (const auto n : dimensions) {
-        for (const auto m : counts) {
+    for (const auto n: dimensions) {
+        for (const auto m: counts) {
             zonotope_case<Q>("Rational", n, m, Q(0), Q(1), Q(2), rounds);
             zonotope_case<FloatDPBounds>("DP", n, m, FloatDP(0u, dp), FloatDP(1u, dp), FloatDP(2u, dp), rounds);
             zonotope_case<FloatMPBounds>("MP128", n, m, FloatMP(0u, mp), FloatMP(1u, mp), FloatMP(2u, mp), rounds);
         }
     }
-    for (const auto copies : (smoke ? std::vector<SizeType>{4u} : std::vector<SizeType>{4u, 16u, 64u})) {
+    for (const auto copies: (smoke ? std::vector<SizeType>{4u} : std::vector<SizeType>{4u, 16u, 64u})) {
         lazy_case(copies, rounds);
     }
     // Exact LP and basis enumeration are costlier than a generator dot product.

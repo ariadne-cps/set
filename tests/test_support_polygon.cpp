@@ -154,7 +154,9 @@ class TestSupportPolygon : public Ariadne::Testing::ContextFixture {
         const Rational third = Rational(1) / Rational(3);
         const Rational zero(0), one(1);
         const auto polygon = certified_rational_support_polygon_2d(
-            {-one, one, -one, one},
+            {
+                -one, one, -one, one
+        },
             {{one, one, third}, {-one, -one, -third}});
         ARIADNE_TESTING_EXPECT_EQUAL(polygon.number_of_vertices(), 2u);
         for (const auto& vertex: polygon.vertices()) {
@@ -163,7 +165,10 @@ class TestSupportPolygon : public Ariadne::Testing::ContextFixture {
         ARIADNE_TESTING_PROVE(includes(polygon, third, zero));
         ARIADNE_TESTING_PROVE(!includes(polygon, zero, zero));
         ARIADNE_TESTING_EXPECT_EXCEPTION(certified_rational_support_polygon_2d(
-            {-one, one, -one, one}, {{Rational::inf(), zero, one}}));
+            {
+                -one, one, -one, one
+        },
+            {{Rational::inf(), zero, one}}));
     }
 
     /** @brief Exact three-dimensional halfspace conversion, including degeneracy. */
@@ -171,7 +176,10 @@ class TestSupportPolygon : public Ariadne::Testing::ContextFixture {
         const Rational zero(0), one(1), third = one / Rational(3);
         const RationalBox bounds(3u, RationalInterval(zero, one));
         const Vector<Rational> normal(3u, one);
-        const auto simplex = certified_rational_support_polytope(bounds, {{normal, third}}, 35u);
+        const auto simplex = certified_rational_support_polytope(bounds, {
+                                                                             {normal, third}
+        },
+                                                                 35u);
         ARIADNE_TESTING_EXPECT_EQUAL(simplex.number_of_vertices(), 4u);
         bool has_nonzero = false;
         for (const auto& point: simplex.vertices()) {
@@ -183,21 +191,32 @@ class TestSupportPolygon : public Ariadne::Testing::ContextFixture {
             }
         }
         ARIADNE_TESTING_PROVE(has_nonzero);
-        const std::vector<RationalSupportHalfspace> equality{{normal, third},
-                                                           {Vector<Rational>(-normal), -third}};
+        const std::vector<RationalSupportHalfspace> equality{
+            {                   normal,  third},
+            {Vector<Rational>(-normal), -third}
+        };
         const auto plane = certified_rational_support_polytope(bounds, equality, 56u);
         ARIADNE_TESTING_EXPECT_EQUAL(plane.number_of_vertices(), 3u);
         for (const auto& point: plane.vertices()) {
             ARIADNE_TESTING_PROVE(point[0u] + point[1u] + point[2u] == third);
         }
-        const auto impossible = certified_rational_support_polytope(bounds, {{normal, -one}}, 35u);
+        const auto impossible = certified_rational_support_polytope(bounds, {
+                                                                                {normal, -one}
+        },
+                                                                    35u);
         ARIADNE_TESTING_PROVE(impossible.empty());
         ARIADNE_TESTING_EXPECT_EQUAL(impossible.dimension(), 3u);
         ARIADNE_TESTING_EXPECT_EXCEPTION(certified_rational_support_polytope(bounds, equality, 55u));
         ARIADNE_TESTING_EXPECT_EXCEPTION(certified_rational_support_polytope(
-            bounds, {{Vector<Rational>(2u, one), third}}, 56u));
+            bounds, {
+                        {Vector<Rational>(2u, one), third}
+        },
+            56u));
         ARIADNE_TESTING_EXPECT_EXCEPTION(certified_rational_support_polytope(
-            bounds, {{normal, Rational::inf()}}, 56u));
+            bounds, {
+                        {normal, Rational::inf()}
+        },
+            56u));
     }
 
     /** @brief Cross-check LP support against the independent exact active-basis reference. */
@@ -205,7 +224,9 @@ class TestSupportPolygon : public Ariadne::Testing::ContextFixture {
         const Rational zero(0), one(1), third = one / Rational(3);
         const RationalBox bounds(3u, RationalInterval(zero, one));
         const Vector<Rational> normal(3u, one);
-        const std::vector<RationalSupportHalfspace> cuts{{normal, third}};
+        const std::vector<RationalSupportHalfspace> cuts{
+            {normal, third}
+        };
         const RationalHalfspacePolytope direct(bounds, cuts);
         const auto reference = certified_rational_support_polytope(bounds, cuts, 35u);
         ARIADNE_TESTING_PROVE(definitely(not direct.is_empty()));
@@ -225,28 +246,39 @@ class TestSupportPolygon : public Ariadne::Testing::ContextFixture {
                 ARIADNE_TESTING_PROVE(direct.support_upper_bound(d) == expected);
             }
         }
-        const RationalHalfspacePolytope plane(bounds, {{normal, third},
-            {Vector<Rational>(-normal), -third}});
+        const RationalHalfspacePolytope plane(bounds, {
+                                                          {                   normal,  third},
+                                                          {Vector<Rational>(-normal), -third}
+        });
         ARIADNE_TESTING_PROVE(definitely(not plane.is_empty()));
         ARIADNE_TESTING_PROVE(plane.support(normal) == third);
         ARIADNE_TESTING_PROVE(plane.support(Vector<Rational>(-normal)) == -third);
-        const RationalHalfspacePolytope impossible(bounds, {{normal, -one}});
+        const RationalHalfspacePolytope impossible(bounds, {
+                                                               {normal, -one}
+        });
         ARIADNE_TESTING_PROVE(definitely(impossible.is_empty()));
         ARIADNE_TESTING_PROVE(impossible.support(normal) == -Rational::inf());
 
         // Joint contradiction, neither individual halfspace is impossible.
-        const RationalHalfspacePolytope contradictory(bounds, {{normal, third},
-            {Vector<Rational>(-normal), -one}});
+        const RationalHalfspacePolytope contradictory(bounds, {
+                                                                  {                   normal, third},
+                                                                  {Vector<Rational>(-normal),  -one}
+        });
         ARIADNE_TESTING_PROVE(definitely(contradictory.is_empty()));
         ARIADNE_TESTING_EXPECT_EXCEPTION(direct.support(Vector<Rational>(2u, one)));
 
         // No H-to-V enumeration even for a 12D box truncated by a simplex cut.
         const RationalBox large_box(12u, RationalInterval(zero, one));
         const Vector<Rational> large_normal(12u, one);
-        const RationalHalfspacePolytope large(large_box, {{large_normal, third}});
+        const RationalHalfspacePolytope large(large_box, {
+                                                             {large_normal, third}
+        });
         ARIADNE_TESTING_PROVE(large.support(large_normal) == third);
         ARIADNE_TESTING_EXPECT_EXCEPTION(certified_rational_support_polytope(
-            large_box, {{large_normal, third}}, 1000u));
+            large_box, {
+                           {large_normal, third}
+        },
+            1000u));
     }
 
     Void test_invalid_inputs_and_zero_cuts() {

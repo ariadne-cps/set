@@ -214,7 +214,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
     /** @brief Direction certificates share exact comparison across all arithmetic types. */
     Void test_directional_separation() {
         const RationalZonotope qline(Vector<Rational>(2u, Rational(0)),
-                                    Matrix<Rational>(2u, 1u, Rational(1)));
+                                     Matrix<Rational>(2u, 1u, Rational(1)));
         check_directional_separation(RationalSupportFunctionSet(qline), Rational(0), Rational(1));
         const FloatDP dz(0u, dp), du(1u, dp);
         const FloatDPValidatedZonotope dline(Vector<FloatDP>(2u, dz), Matrix<FloatDP>(2u, 1u, du));
@@ -252,8 +252,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         const auto projected = linear_image(projection, set);
         ARIADNE_TESTING_PROVE(projected.support(Vector<Q>(1u, Q(1))) == expected * third);
 
-        const RationalSupportFunctionSet singleton(RationalBox({
-            RationalInterval(Q(1), Q(1)), RationalInterval(Q(1), Q(1))}));
+        const RationalSupportFunctionSet singleton(RationalBox({RationalInterval(Q(1), Q(1)), RationalInterval(Q(1), Q(1))}));
         const auto hull = convex_hull(singleton, set);
         ARIADNE_TESTING_PROVE(hull.support(diagonal) == expected);
         ARIADNE_TESTING_PROVE(hull.support(negative) == Q(-2));
@@ -275,9 +274,8 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         using S = SupportFunctionSet<X>;
         using F = typename S::Raw;
         const Rational third = Rational(1) / Rational(3);
-        const RationalSupportFunctionSet exact(RationalBox({
-            RationalInterval(third, Rational(2)),
-            RationalInterval(-third, third)}));
+        const RationalSupportFunctionSet exact(RationalBox({RationalInterval(third, Rational(2)),
+                                                            RationalInterval(-third, third)}));
         const S validated(exact, precision);
         const Vector<F> direction(2u, F(1u, precision));
         const Vector<Rational> rational_direction(2u, Rational(1));
@@ -354,8 +352,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
     /** @brief Empty sets preserve dimension, precision and the composition laws. */
     Void test_empty_sets() {
         const auto qempty = RationalSupportFunctionSet::empty_set(2u);
-        const RationalSupportFunctionSet qpoint(RationalBox({
-            RationalInterval(Rational(0), Rational(0)), RationalInterval(Rational(0), Rational(0))}));
+        const RationalSupportFunctionSet qpoint(RationalBox({RationalInterval(Rational(0), Rational(0)), RationalInterval(Rational(0), Rational(0))}));
         check_empty(qempty, qpoint, Rational(0), Rational(1));
         const auto dempty = DPSet::empty_set(2u);
         check_empty(dempty, DPSet(box(0, 0, 0, 0)), Raw(0u, dp), Raw(1u, dp));
@@ -479,7 +476,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
     /** @brief Exact and native validated materialization, including sub-DP precision. */
     Void test_materialization() {
         const RationalZonotope qline(Vector<Rational>(2u, Rational(0)),
-                                    Matrix<Rational>(2u, 1u, Rational(1)));
+                                     Matrix<Rational>(2u, 1u, Rational(1)));
         check_materialization(RationalSupportFunctionSet(qline), Rational(0), Rational(1));
         const FloatDP dz(0u, dp), du(1u, dp);
         const FloatDPValidatedZonotope dline(Vector<FloatDP>(2u, dz), Matrix<FloatDP>(2u, 1u, du));
@@ -495,8 +492,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
             tiny /= Rational(2);
         }
         const Rational shift = Rational(1) + tiny;
-        const RationalSupportFunctionSet point(RationalBox({
-            RationalInterval(shift, shift), RationalInterval(tiny, tiny)}));
+        const RationalSupportFunctionSet point(RationalBox({RationalInterval(shift, shift), RationalInterval(tiny, tiny)}));
         const M mp(point, precision);
         const auto polygon = mp.outer_project2d(0u, 1u, {});
         ARIADNE_TESTING_EXPECT_EQUAL(polygon.number_of_vertices(), 1u);
@@ -579,7 +575,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
     /** @brief Complexity diagnostics have the same meaning for Rational, DP and MP. */
     Void test_complexity_budget() {
         const RationalZonotope qline(Vector<Rational>(2u, Rational(0)),
-                                    Matrix<Rational>(2u, 1u, Rational(1)));
+                                     Matrix<Rational>(2u, 1u, Rational(1)));
         const RationalSupportFunctionSet qset(qline);
         check_complexity(qset, Rational(0), Rational(1));
         const FloatDP dz(0u, dp), du(1u, dp);
@@ -646,7 +642,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
     /** @brief Exact H-to-V reference materialization at each supported arithmetic. */
     Void test_full_materialization() {
         const RationalZonotope qline(Vector<Rational>(3u, Rational(0)),
-                                    Matrix<Rational>(3u, 1u, Rational(1)));
+                                     Matrix<Rational>(3u, 1u, Rational(1)));
         check_full_materialization(RationalSupportFunctionSet(qline), Rational(0), Rational(1));
         const FloatDP dz(0u, dp), du(1u, dp);
         const FloatDPValidatedZonotope dline(Vector<FloatDP>(3u, dz), Matrix<FloatDP>(3u, 1u, du));
@@ -702,7 +698,7 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
     /** @brief Direct H materialization and budget policies at Rational, DP and MP. */
     Void test_halfspace_leaf() {
         const RationalZonotope qline(Vector<Rational>(3u, Rational(0)),
-                                    Matrix<Rational>(3u, 1u, Rational(1)));
+                                     Matrix<Rational>(3u, 1u, Rational(1)));
         check_halfspace_leaf(RationalSupportFunctionSet(qline), Rational(0), Rational(1));
         const FloatDP dz(0u, dp), du(1u, dp);
         const FloatDPValidatedZonotope dline(Vector<FloatDP>(3u, dz), Matrix<FloatDP>(3u, 1u, du));
@@ -724,7 +720,6 @@ class TestSupportFunctionSet : public Ariadne::Testing::ContextFixture {
         check_validated_against_exact(dp);
         check_validated_against_exact(MultiplePrecision(80u));
     }
-
 };
 
 int main(int argc, char** argv) {

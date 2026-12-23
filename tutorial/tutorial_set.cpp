@@ -95,7 +95,11 @@ void tutorial_rational_convex_sets() {
     // The four inequalities encode x=y=z inside the box. The H
     // representation can answer support queries without vertex enumeration.
     const std::vector<RationalSupportHalfspace> halfspaces{
-        {xy, zero}, {Vector<Q>(-xy), zero}, {xz, zero}, {Vector<Q>(-xz), zero}};
+        {            xy, zero},
+        {Vector<Q>(-xy), zero},
+        {            xz, zero},
+        {Vector<Q>(-xz), zero}
+    };
     const RationalHalfspacePolytope h(bounds, halfspaces);
     show("H-polytope empty", h.is_empty());
     show("H-polytope diagonal support", h.support(Vector<Q>(3u, one)));

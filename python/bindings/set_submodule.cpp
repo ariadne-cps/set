@@ -339,7 +339,6 @@ Void export_set_interface(pybind11::module& module) {
     pybind11::class_<LocatedSetInterface<ValidatedTag, T>, LocatedSetWrapper<ValidatedTag, T>, OvertSetInterface<ValidatedTag, T>, CompactSetInterface<ValidatedTag, T>> validated_located_set_interface_class(module, "ValidatedLocatedSet", pybind11::multiple_inheritance());
 }
 
-
 Void export_curve(pybind11::module& module) {
     pybind11::class_<Curve> smooth_curve_class(module, "Curve");
     smooth_curve_class.def(pybind11::init<EffectiveVectorUnivariateFunction>());
