@@ -123,7 +123,8 @@ std::vector<Vector<R>> directions_for(SizeType n, const R& zero, const R& one) {
 template<class X>
 void zonotope_case(const char* arithmetic, SizeType n, SizeType m,
                    const typename Zonotope<X>::Raw& zero,
-                   const typename Zonotope<X>::Raw& one, SizeType rounds) {
+                   const typename Zonotope<X>::Raw& one,
+                   const typename Zonotope<X>::Raw& two, SizeType rounds) {
     using Z = Zonotope<X>;
     using S = SupportFunctionSet<X>;
     using R = typename Z::Raw;
@@ -133,7 +134,8 @@ void zonotope_case(const char* arithmetic, SizeType n, SizeType m,
         for (SizeType j = 0u; j != m; ++j) {
             R value = one;
             if (j % 3u == 0u) {
-                value = one + one;
+                // Constructed as an exact point at the caller's native precision.
+                value = two;
             }
             if ((i / 2u + j) % 2u != 0u) {
                 value = -value;
@@ -316,9 +318,9 @@ void run(bool smoke) {
     const MultiplePrecision mp(128u);
     for (const auto n : dimensions) {
         for (const auto m : counts) {
-            zonotope_case<Q>("Rational", n, m, Q(0), Q(1), rounds);
-            zonotope_case<FloatDPBounds>("DP", n, m, FloatDP(0u, dp), FloatDP(1u, dp), rounds);
-            zonotope_case<FloatMPBounds>("MP128", n, m, FloatMP(0u, mp), FloatMP(1u, mp), rounds);
+            zonotope_case<Q>("Rational", n, m, Q(0), Q(1), Q(2), rounds);
+            zonotope_case<FloatDPBounds>("DP", n, m, FloatDP(0u, dp), FloatDP(1u, dp), FloatDP(2u, dp), rounds);
+            zonotope_case<FloatMPBounds>("MP128", n, m, FloatMP(0u, mp), FloatMP(1u, mp), FloatMP(2u, mp), rounds);
         }
     }
     for (const auto copies : (smoke ? std::vector<SizeType>{4u} : std::vector<SizeType>{4u, 16u, 64u})) {
